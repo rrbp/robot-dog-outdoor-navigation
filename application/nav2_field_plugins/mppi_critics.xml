@@ -1,0 +1,5 @@
+<library path="dynamic_omni_constraint_critic">
+  <class type="mppi::critics::DynamicOmniConstraintCritic" base_class_type="mppi::critics::CriticFunction">
+    <description>Nav2 constraint scoring with live committed controller velocity bounds.</description>
+  </class>
+</library>

@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -e
+cd /home/zhaolab/outdoor_navigation
+source application/scripts/field_env.sh
+export ROS_DOMAIN_ID=91
+export ROS_LOCALHOST_ONLY=1
+export ROS_LOG_DIR=/home/zhaolab/outdoor_navigation/runs/omni_navigation/ros_logs
+export PYTHONUNBUFFERED=1
+python3 tests/omni_navigation/simulate.py

@@ -1,0 +1,9 @@
+{
+  "package": "chrony",
+  "version": "4.5-1ubuntu4.2",
+  "architecture": "arm64",
+  "url": "https://ports.ubuntu.com/ubuntu-ports/pool/main/c/chrony/chrony_4.5-1ubuntu4.2_arm64.deb",
+  "file": "chrony_4.5-1ubuntu4.2_arm64.deb",
+  "sha256": "503d1f389dde1d540ae6f2c98bdac98040c70a2ce7d8da1458a8e04cd9dad1fd",
+  "provenance": "SHA256 verified against this host's Ubuntu noble-updates apt package index. Runtime libraries are resolved from installed Ubuntu packages. Only official chronyd and chronyc are deployed; package scripts and apt time-daemon replacement are not run."
+}

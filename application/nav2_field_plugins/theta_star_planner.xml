@@ -1,0 +1,7 @@
+<library path="escape_theta_star_planner">
+  <class name="outdoor_navigation::ThetaStarPlanner"
+         type="outdoor_navigation::ThetaStarPlanner"
+         base_class_type="nav2_core::GlobalPlanner">
+    <description>ThetaStarPlanner with local start/goal neighborhood escape from inscribed (253), unknown (255), or grazed lethal (254) cells while keeping mid-path strictly collision-free.</description>
+  </class>
+</library>

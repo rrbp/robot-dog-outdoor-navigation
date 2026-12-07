@@ -1,0 +1,12 @@
+--- a/cosyvoice/llm/llm.py
++++ b/cosyvoice/llm/llm.py
+@@ -155,7 +155,8 @@
+             ignore_eos: bool = True,
+     ):
+         if ignore_eos is True:
+-            weighted_scores[self.speech_token_size] = -float('inf')
++            # CosyVoice3 uses speech_token_size + 1 for EOS, unlike earlier models.
++            weighted_scores[self.eos_token] = -float('inf')
+         top_ids = self.sampling(weighted_scores, decoded_tokens, sampling)
+         return top_ids
+ 

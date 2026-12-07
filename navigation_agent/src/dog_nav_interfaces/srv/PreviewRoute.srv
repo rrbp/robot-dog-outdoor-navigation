@@ -1,0 +1,8 @@
+string place_id
+---
+uint16[] node_ids               # Route Server compute_route result
+uint16[] edge_ids
+float64 length_m                # sum of edge metadata.length_m
+float64 est_duration_s          # sum of length_m / (nominal_speed * speed_limit / 100)
+uint16[] closed_edges_in_effect # active close_road edges
+string error                    # empty = ok; otherwise do not start navigation

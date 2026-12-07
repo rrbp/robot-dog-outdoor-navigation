@@ -1,0 +1,4 @@
+---
+string map_version
+Place[] places
+string error

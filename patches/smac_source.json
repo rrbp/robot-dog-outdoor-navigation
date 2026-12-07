@@ -1,0 +1,12 @@
+{
+  "upstream": "https://github.com/ros-navigation/navigation2",
+  "tag": "1.3.13",
+  "archive_sha256": "424bf5ebe912156448a13c1f4153105d302fcb0a5577e9575af6007306da2670",
+  "scope": "nav2_smac_planner",
+  "patch": "smac_continuous_footprint.patch",
+  "patches_in_order": [
+    "smac_continuous_footprint.patch",
+    "smac_transition_validity.patch",
+    "smac_forward_direct.patch"
+  ]
+}

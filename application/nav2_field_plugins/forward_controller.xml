@@ -1,0 +1,3 @@
+<library path="forward_segment_controller">
+<class type="outdoor_navigation::ForwardSegmentController" base_class_type="nav2_core::Controller"><description>Forward translation and explicit validated lattice rotation stages with full body collision checking.</description></class>
+</library>

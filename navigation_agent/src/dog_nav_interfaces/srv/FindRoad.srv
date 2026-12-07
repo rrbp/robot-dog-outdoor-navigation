@@ -1,0 +1,5 @@
+string query
+---
+RoadSegment[] segments
+bool multiple_segments          # more than one segment matched; ask the user which one
+string error                    # empty on normal operation; UNSUPPORTED_IN_GRID_MODE otherwise

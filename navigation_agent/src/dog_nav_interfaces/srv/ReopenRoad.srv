@@ -1,0 +1,5 @@
+uint16[] edge_ids               # must be currently closed
+---
+bool applied
+uint16[] reopened_edge_ids
+string error                    # empty on normal operation; UNSUPPORTED_IN_GRID_MODE otherwise

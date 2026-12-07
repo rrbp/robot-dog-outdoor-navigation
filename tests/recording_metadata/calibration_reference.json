@@ -1,0 +1,178 @@
+{
+  "status": "Mechanical references plus factory internal calibration; no calibrated base_from_camera_optical",
+  "units": "m except pixels and explicitly suffixed fields",
+  "convention": "column vector p_destination = R_destination_from_source @ p_source + t_destination_from_source",
+  "source_sha256": {
+    "structural-component/front_bracket_v8/calibration_reference.json": "6064cc4f54f3d382c00963ea478bfd4c86b92f477624b9da1c2a731e30538aa8",
+    "structural-component/front_bracket_v8/build_design.py": "2c855cc99c5815a056cbea76fd0f344b4660f1bf5d8a9a17f025579a6f9b2dda",
+    "structural-component/assembly_overview/draw_overview.py": "95128e30f58501bf2f2ba71fd0d8a955f5577c3dc194ebce1bc71abd673e4288",
+    "scripts/realworld/calibration_sources/lite3_relative_positions.json": "7c5a3a7894ad9ac06389cd3ad5ae92c4cc699c7aa5b6a1153c5dc332d665df0b",
+    "assets/cad_inspection/gemini336l_official.pdf": "68cf8e9fa93b79c1259479a66a56293f9a627855af5d656705faf657875ebd67"
+  },
+  "base_frame_definition": "IMU bounding-box centre proxy; nominal body-aligned axes, not measured MEMS centre",
+  "base_from_lidar_nominal": [
+    [
+      0,
+      -1,
+      0,
+      0.10011
+    ],
+    [
+      1,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      1,
+      0.09874
+    ],
+    [
+      0,
+      0,
+      0,
+      1
+    ]
+  ],
+  "base_from_camera_mount_nominal": [
+    [
+      1,
+      0,
+      0,
+      0.17011
+    ],
+    [
+      0,
+      1,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      1,
+      0.0659
+    ],
+    [
+      0,
+      0,
+      0,
+      1
+    ]
+  ],
+  "camera_mount_definition": "rear two M4 hole midpoint; axes forward/left/up, not optical centre",
+  "base_from_camera_cad_nominal": [
+    [
+      0,
+      0,
+      1,
+      0.19711
+    ],
+    [
+      1,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      1,
+      0,
+      0.0658988
+    ],
+    [
+      0,
+      0,
+      0,
+      1
+    ]
+  ],
+  "camera_cad_definition": "origin and axes of retained official Gemini 336L CAD; not optical centre",
+  "nominal_forward_optical_rotation_base_from_camera": [
+    [
+      0,
+      0,
+      1
+    ],
+    [
+      -1,
+      0,
+      0
+    ],
+    [
+      0,
+      -1,
+      0
+    ]
+  ],
+  "nominal_optical_rotation_status": "ideal forward-facing +X image-right,+Y image-down,+Z lens-forward orientation inferred from installation; not optical-axis calibration",
+  "base_from_camera_color_optical": null,
+  "base_from_camera_depth_optical": null,
+  "missing": "factory CAD-to-optical centre and axes, or measured camera-to-lidar transform; as-installed fit verification",
+  "camera_factory": {
+    "rgb": {
+      "intrinsic": {
+        "fx": 366.2335510253906,
+        "fy": 366.3181457519531,
+        "cx": 322.04290771484375,
+        "cy": 232.9751434326172,
+        "width": 640,
+        "height": 480
+      },
+      "distortion": {
+        "k1": -0.034090105444192886,
+        "k2": 0.03891151770949364,
+        "k3": -0.013627789914608002,
+        "k4": 0.0,
+        "k5": 0.0,
+        "k6": 0.0,
+        "p1": -4.530571459326893e-05,
+        "p2": 0.00027505928301252425
+      },
+      "distortion_model": "OBCameraDistortionModel.BROWN_CONRADY_K6"
+    },
+    "depth": {
+      "intrinsic": {
+        "fx": 369.46527099609375,
+        "fy": 369.46527099609375,
+        "cx": 317.9000244140625,
+        "cy": 243.0,
+        "width": 640,
+        "height": 480
+      },
+      "distortion": {
+        "k1": 0.0,
+        "k2": 0.0,
+        "k3": 0.0,
+        "k4": 0.0,
+        "k5": 0.0,
+        "k6": 0.0,
+        "p1": 0.0,
+        "p2": 0.0
+      },
+      "distortion_model": "OBCameraDistortionModel.BROWN_CONRADY"
+    },
+    "depth_to_rgb": {
+      "rotation": [
+        0.9999507069587708,
+        -0.009832613170146942,
+        -0.0013906583189964294,
+        0.009833109565079212,
+        0.9999516010284424,
+        0.0003508074732962996,
+        0.0013871416449546814,
+        -0.0003644646785687655,
+        0.9999989867210388
+      ],
+      "translation_mm": [
+        -23.716737747192383,
+        -0.2724896967411041,
+        0.44822224974632263
+      ],
+      "equation": "p_rgb_mm = R @ p_depth_mm + t_mm",
+      "rotation_storage": "row-major"
+    }
+  }
+}

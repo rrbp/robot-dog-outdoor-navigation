@@ -1,0 +1,19 @@
+[Unit]
+Description=dog_nav agent_core (text in /agent/user_text, replies on /agent/reply)
+# Starts after navigation is ready. Wants (not Requires) the LLM: the node waits for the LLM itself and
+# answers with a fixed reply while it is down; navigation never depends on this unit.
+After=dognav-nav.service dognav-llm.service
+Wants=dognav-nav.service dognav-llm.service
+
+[Service]
+EnvironmentFile=%h/.config/dognav/dognav.env
+ExecStart=/bin/bash -c 'source /opt/ros/jazzy/setup.bash && source "$DOGNAV_WS/install/setup.bash" && exec ros2 run dog_nav_agent agent_node --ros-args --params-file "$DOGNAV_WS/install/dog_nav_bringup/share/dog_nav_bringup/config/agent_params.yaml"'
+StandardOutput=append:%h/.local/state/dognav/agent.log
+StandardError=inherit
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGINT
+TimeoutStopSec=15
+
+[Install]
+WantedBy=default.target

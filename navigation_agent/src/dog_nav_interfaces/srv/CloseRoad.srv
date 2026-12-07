@@ -1,0 +1,7 @@
+uint16[] edge_ids               # from find_road
+string reason                   # the user's own words
+float32 ttl_min                 # 0 = use default_close_ttl_min
+---
+bool applied                    # DynamicEdges service success
+builtin_interfaces/Time expires_at
+string error                    # empty on normal operation; UNSUPPORTED_IN_GRID_MODE otherwise

@@ -1,0 +1,24 @@
+# Default offline static occupancy: dense depth, 45-degree ground gate, native default log-odds.
+worker_threads: 4
+local_grid:
+  Grid/DepthDecimation: '1'
+  Grid/CellSize: '0.05'
+  Grid/3D: 'true'
+  Grid/Sensor: '2'
+  Grid/RangeMax: '20'
+  Grid/NormalsSegmentation: 'true'
+  Grid/MaxGroundAngle: '45'
+  # Robot-specific 1.2 m cap in each node body datum excludes high overhead projection.
+  Grid/MaxObstacleHeight: '1.2'
+  Grid/RayTracing: 'false'
+  Grid/FootprintLength: '0.0'
+  Grid/FootprintWidth: '0.0'
+  Grid/FootprintHeight: '0.0'
+global_grid:
+  Grid/CellSize: '0.05'
+  # Native default log-odds, distinct from outdoor B 16-support parameters.
+  GridGlobal/OccupancyThr: '0.5'
+  GridGlobal/ProbHit: '0.7'
+  GridGlobal/ProbMiss: '0.4'
+  GridGlobal/FootprintRadius: '0.0'
+  GridGlobal/Eroded: 'false'

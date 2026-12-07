@@ -1,0 +1,5 @@
+<library path="terrain_layer">
+  <class type="outdoor_navigation::TerrainLayer" base_class_type="nav2_costmap_2d::Layer">
+    <description>Observed terrain steps independent of obstacle ray clearing.</description>
+  </class>
+</library>

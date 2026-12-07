@@ -1,0 +1,8 @@
+# Agent turn arrival on the field computer's monotonic clock, before inference.
+uint64 submitted_ns
+string operation
+string target
+---
+bool success
+string task_id
+string message

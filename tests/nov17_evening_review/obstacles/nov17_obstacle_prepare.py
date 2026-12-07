@@ -1,0 +1,16 @@
+from pathlib import Path
+R=Path('/home/zhaolab/outdoor_navigation');O=R/'runs/nov17_evening_review_20261117/obstacles';S=O/'candidate_src'
+(S/'CMakeLists.txt').write_text('''cmake_minimum_required(VERSION 3.16)
+project(obstacle_resolution_candidate)
+find_package(ament_cmake REQUIRED)
+find_package(nav2_costmap_2d REQUIRED)
+find_package(nav_msgs REQUIRED)
+find_package(pluginlib REQUIRED)
+add_library(resolution_static_layer SHARED resolution_static_layer.cpp)
+target_compile_features(resolution_static_layer PRIVATE cxx_std_17)
+ament_target_dependencies(resolution_static_layer nav2_costmap_2d nav_msgs pluginlib)
+pluginlib_export_plugin_description_file(nav2_costmap_2d resolution_static_plugins.xml)
+install(TARGETS resolution_static_layer LIBRARY DESTINATION lib)
+ament_package()
+''')
+(S/'package.xml').write_text('''<?xml version="1.0"?><package format="3"><name>obstacle_resolution_candidate</name><version>0.0.1</version><description>Isolated grid projection test</description><maintainer email="test@localhost">test</maintainer><license>Apache-2.0</license><buildtool_depend>ament_cmake</buildtool_depend><depend>nav2_costmap_2d</depend><depend>nav_msgs</depend><depend>pluginlib</depend><export><build_type>ament_cmake</build_type></export></package>''')

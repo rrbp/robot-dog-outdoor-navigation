@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Lite3 · 地图人工标注</title>
+<style>
+:root{color-scheme:dark;font:14px/1.5 system-ui,"Microsoft YaHei",sans-serif;color:#dce9ed;background:#10191e}*{box-sizing:border-box}body{margin:0}header{padding:14px 22px;border-bottom:1px solid #2b3b43;background:#132128}h1{font-size:20px;margin:0}header p,.muted{font-size:12px;color:#99aeb7;margin:4px 0}main{display:grid;grid-template-columns:310px 1fr;height:calc(100dvh - 83px)}aside{padding:18px;overflow:auto;border-right:1px solid #2b3b43;background:#142128}h2{font-size:13px;color:#9eb6c1;margin:20px 0 9px}button,input{font:inherit;border:1px solid #3a505c;border-radius:6px;padding:8px;color:#e1edf2;background:#22343e}button{cursor:pointer}button:hover{background:#304955}button:disabled{opacity:.4;cursor:default}button.active{background:#215447;border-color:#58b69c;color:#b1ffec}input{width:100%;margin:6px 0 10px}.row{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}.row button{flex:1;white-space:nowrap}.primary{background:#215447}#objects{display:flex;flex-direction:column;gap:6px}#objects button{text-align:left;overflow-wrap:anywhere}.note{border-left:2px solid #dbaf68;background:#2a302d;color:#d6c8aa;padding:10px;font-size:12px;margin-top:16px}.meta{font-size:12px;overflow-wrap:anywhere;margin:10px 0}.view{position:relative;min-width:0;min-height:0;background:#0b151d}canvas{width:100%;height:100%;display:block;touch-action:none}.toolbar{position:absolute;top:14px;left:14px;display:flex;gap:8px;align-items:center;background:#142128e8;padding:6px;border-radius:7px;font-size:12px}.status{position:absolute;bottom:0;left:0;right:0;padding:8px 14px;background:#142128ef;font-size:12px;pointer-events:none}#dirty{color:#f3be72}#message{white-space:pre-wrap;font-size:12px;color:#a5dfcd} @media(max-width:700px){main{grid-template-columns:235px 1fr}aside{padding:10px}header{padding:10px}h1{font-size:17px}}
+</style></head><body>
+<header><h1>Lite3 · 地图人工标注</h1><p>保存地图上的点与区域标签 · XY 平面编辑，不发送导航目标</p></header>
+<main><aside>
+<label for="name">标注名称</label><input id="name" placeholder="输入名称" autocomplete="off">
+<div class="row"><button id="point" class="active">点</button><button id="polygon">区域</button><button id="edit">移动编辑</button></div>
+<div class="row"><button id="new">新建</button><button id="finish">完成</button><button id="clear">清草稿</button></div>
+<p class="muted" id="help"></p>
+<h2>已完成对象 <span id="count">0</span></h2><div id="objects"></div>
+<div class="row"><button id="rename">修改名称</button><button id="delete">删除选中</button></div>
+<h2>文件</h2><div id="dirty">尚未加载</div>
+<div class="row"><button id="save" class="primary">保存到磁盘</button><button id="reload">从磁盘重载</button></div>
+<div id="message" role="status"></div><div class="meta" id="metadata"></div>
+<div class="note">仅内网使用，无鉴权。最后一次保存会覆盖文件，请勿与 RViz 同时修改。只有“完成”的对象会保存；草稿不写入文件。区域只是标签层，不改变底图、占据栅格或导航目标。</div>
+</aside><section class="view"><canvas id="map"></canvas><div class="toolbar"><button id="fit">全图</button><span id="frame">map · m</span></div><div class="status" id="coordinate">正在加载地图…</div></section></main>
+<script>
+const $=id=>document.getElementById(id), canvas=$('map'), ctx=canvas.getContext('2d');
+let meta, image, width, height, items=[], selected=-1, draft=[], mode='point', dirty=false, revision=0, scale=1, pan=[0,0], drag=null;
+const view=()=>[canvas.clientWidth,canvas.clientHeight];
+// 地图局部 XY 从左下起算；PGM 行从上往下。原点 yaw 把局部米坐标旋转到 map。
+function pixelWorld(u,v){const x=u*meta.resolution,y=(height-v)*meta.resolution,c=Math.cos(meta.origin[2]),s=Math.sin(meta.origin[2]);return [meta.origin[0]+c*x-s*y,meta.origin[1]+s*x+c*y,0]}
+function worldPixel(p){const x=p[0]-meta.origin[0],y=p[1]-meta.origin[1],c=Math.cos(meta.origin[2]),s=Math.sin(meta.origin[2]);return [(c*x+s*y)/meta.resolution,height-(-s*x+c*y)/meta.resolution]}
+function screen(p){const q=worldPixel(p);return [pan[0]+q[0]*scale,pan[1]+q[1]*scale]}
+function refresh(){
+ $('count').textContent=items.length;$('objects').replaceChildren();
+ items.forEach((item,i)=>{const b=document.createElement('button');b.textContent=`${item.type==='point'?'●':'▱'} ${item.name} · ${item.vertices.length} 顶点`;b.classList.toggle('active',selected===i);b.onclick=()=>{selected=i;draft=[];$('name').value=item.name;mode='edit';refresh();draw()};$('objects').append(b)});
+ for(const m of ['point','polygon','edit'])$(m).classList.toggle('active',mode===m);
+ $('finish').disabled=!draft.length;$('clear').disabled=!draft.length;$('rename').disabled=selected<0;$('delete').disabled=selected<0;
+ $('dirty').textContent=(dirty?'● 有未保存修改':'已与磁盘同步')+(draft.length?` · 草稿 ${draft.length} 点（未保存）`:'');
+ $('help').textContent=mode==='edit'?'点击顶点或边线选择对象；拖动顶点修改 XY。空白处拖动平移，滚轮缩放。':'点击地图添加'+(mode==='point'?'一个点':'区域顶点')+'，再点“完成”。空白拖动平移，滚轮缩放。';
+}
+function draw(){
+ const [w,h]=view();ctx.clearRect(0,0,w,h);if(!image)return;
+ ctx.imageSmoothingEnabled=false;ctx.drawImage(image,pan[0],pan[1],width*scale,height*scale);
+ const layers=items.map((item,i)=>({...item,chosen:i===selected}));if(draft.length)layers.push({vertices:draft,type:mode,chosen:true,draft:true});
+ for(const item of layers){const points=item.vertices.map(screen),color=item.draft?'#ffbc66':item.chosen?'#ff9e42':'#4fb8ff';ctx.lineWidth=item.chosen?3:2;ctx.strokeStyle=color;ctx.fillStyle=color;ctx.setLineDash(item.draft?[6,4]:[]);ctx.beginPath();points.forEach((p,i)=>i?ctx.lineTo(...p):ctx.moveTo(...p));if(item.type==='polygon'&&!item.draft)ctx.closePath();ctx.stroke();ctx.setLineDash([]);
+ for(const p of points){ctx.beginPath();ctx.arc(...p,item.chosen?5:4,0,Math.PI*2);ctx.fill();ctx.strokeStyle='#10202a';ctx.lineWidth=1;ctx.stroke()}
+ if(item.name&&points.length){ctx.font='13px system-ui';ctx.lineWidth=4;ctx.strokeStyle='#10191e';ctx.strokeText(item.name,points[0][0]+9,points[0][1]-9);ctx.fillStyle=color;ctx.fillText(item.name,points[0][0]+9,points[0][1]-9)}
+ }
+}
+function fit(){const [w,h]=view();scale=Math.min((w-48)/width,(h-70)/height);pan=[(w-width*scale)/2,(h-height*scale)/2];draw()}
+async function reload(){const response=await fetch('/api/annotations',{cache:'no-store'});if(!response.ok)throw Error(await response.text());const data=await response.json();items=data.annotations;selected=-1;draft=[];dirty=false;refresh();draw();$('message').textContent='已从磁盘加载；原未保存编辑已替换。'}
+for(const m of ['point','polygon','edit'])$(m).onclick=()=>{mode=m;draft=[];refresh();draw()};
+$('new').onclick=()=>{selected=-1;draft=[];if(mode==='edit')mode='point';refresh();draw()};
+$('clear').onclick=()=>{draft=[];refresh();draw()};
+$('finish').onclick=()=>{const item={name:$('name').value,type:mode,vertices:draft,map_version:meta.map_version},i=items.findIndex(a=>a.name===item.name);if(i<0){items.push(item);selected=items.length-1}else{items[i]={...items[i],...item};selected=i}draft=[];dirty=true;revision++;mode='edit';refresh();draw()};
+$('rename').onclick=()=>{const item=items[selected],name=$('name').value,other=items.findIndex((a,i)=>i!==selected&&a.name===name);item.name=name;if(other>=0){items.splice(other,1);if(other<selected)selected--}dirty=true;revision++;refresh();draw()};
+$('delete').onclick=()=>{items.splice(selected,1);selected=-1;dirty=true;revision++;refresh();draw()};
+$('save').onclick=async()=>{const savedRevision=revision;try{const r=await fetch('/api/annotations',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({annotations:items})});if(!r.ok)throw Error(await r.text());const result=await r.json();dirty=revision!==savedRevision;refresh();$('message').textContent=`已保存 ${result.count} 项\n${result.path}\n地图版本：${result.map_version}`}catch(error){$('message').textContent='保存失败：'+error.message}};
+$('reload').onclick=()=>reload().catch(error=>$('message').textContent='加载失败：'+error.message);$('fit').onclick=fit;
+canvas.onpointerdown=e=>{const r=canvas.getBoundingClientRect(),p=[e.clientX-r.left,e.clientY-r.top];let hit=null;
+ if(mode==='edit'){for(let i=0;i<items.length;i++)for(let j=0;j<items[i].vertices.length;j++){const q=screen(items[i].vertices[j]);if(Math.hypot(q[0]-p[0],q[1]-p[1])<10)hit={item:i,vertex:j}};
+ if(!hit){for(let i=0;i<items.length;i++){const a=items[i];for(let j=0;j<(a.type==='polygon'?a.vertices.length:a.vertices.length-1);j++){const u=screen(a.vertices[j]),v=screen(a.vertices[(j+1)%a.vertices.length]),dx=v[0]-u[0],dy=v[1]-u[1],t=Math.max(0,Math.min(1,((p[0]-u[0])*dx+(p[1]-u[1])*dy)/(dx*dx+dy*dy)));if(Math.hypot(p[0]-u[0]-t*dx,p[1]-u[1]-t*dy)<7)hit={item:i}}}}
+ if(hit){selected=hit.item;$('name').value=items[selected].name;refresh();draw()}}
+ drag={start:p,last:p,moved:false,hit};canvas.setPointerCapture(e.pointerId);
+};
+canvas.onpointermove=e=>{if(!meta)return;const r=canvas.getBoundingClientRect(),p=[e.clientX-r.left,e.clientY-r.top],world=pixelWorld((p[0]-pan[0])/scale,(p[1]-pan[1])/scale);$('coordinate').textContent=`${meta.frame} · X ${world[0].toFixed(3)} m · Y ${world[1].toFixed(3)} m · 草稿 ${draft.length} 点`;
+ if(!drag)return;if(Math.hypot(p[0]-drag.start[0],p[1]-drag.start[1])>3)drag.moved=true;if(!drag.moved)return;
+ if(drag.hit&&drag.hit.vertex!==undefined){items[drag.hit.item].vertices[drag.hit.vertex]=world;dirty=true;revision++;refresh()}else if(!drag.hit){pan[0]+=p[0]-drag.last[0];pan[1]+=p[1]-drag.last[1]}drag.last=p;draw();
+};
+canvas.onpointerup=e=>{if(!drag)return;if(!drag.moved&&mode!=='edit'){const p=drag.start,world=pixelWorld((p[0]-pan[0])/scale,(p[1]-pan[1])/scale);if(mode==='point')draft=[world];else draft.push(world);refresh();draw()}drag=null};canvas.onpointercancel=()=>drag=null;
+canvas.onwheel=e=>{e.preventDefault();const r=canvas.getBoundingClientRect(),p=[e.clientX-r.left,e.clientY-r.top],factor=Math.exp(-e.deltaY*.001);pan=[p[0]-(p[0]-pan[0])*factor,p[1]-(p[1]-pan[1])*factor];scale*=factor;draw()};
+new ResizeObserver(()=>{const [w,h]=view(),dpr=window.devicePixelRatio;canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);draw()}).observe(canvas);
+(async()=>{try{
+ const r=await fetch('/api/map',{cache:'no-store'});if(!r.ok)throw Error(await r.text());meta=await r.json();$('frame').textContent=meta.frame+' · 米';$('metadata').textContent=`地图版本：${meta.map_version}\n坐标系：${meta.frame} · 分辨率 ${meta.resolution} m\n保存路径：${meta.annotations_path}`;$('metadata').style.whiteSpace='pre-wrap';
+ const bytes=new Uint8Array(await (await fetch(meta.image)).arrayBuffer());let offset=0,tokens=[];
+ // 只读取 P5 的四个头字段；注释在头内以 # 开始，最后字段后恰好跨过分隔符。
+ while(tokens.length<4){while(bytes[offset]<=32||bytes[offset]===35){if(bytes[offset]===35){while(bytes[offset]!==10)offset++}else offset++}let start=offset;while(bytes[offset]>32&&bytes[offset]!==35)offset++;tokens.push(new TextDecoder().decode(bytes.subarray(start,offset)))}
+ if(bytes[offset]===13&&bytes[offset+1]===10)offset+=2;else offset++;
+ width=Number(tokens[1]);height=Number(tokens[2]);image=document.createElement('canvas');image.width=width;image.height=height;const ic=image.getContext('2d'),pixels=ic.createImageData(width,height);for(let i=0;i<width*height;i++){pixels.data[i*4]=pixels.data[i*4+1]=pixels.data[i*4+2]=bytes[offset+i];pixels.data[i*4+3]=255}ic.putImageData(pixels,0,0);
+ await reload();fit();$('coordinate').textContent='地图已加载 · 滚轮缩放 · 拖动空白平移';
+}catch(error){$('message').textContent='加载失败：'+error.message}})();
+</script></body></html>
+
+

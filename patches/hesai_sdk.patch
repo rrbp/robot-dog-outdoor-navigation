@@ -1,0 +1,176 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 3b08164..6601d1a 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -107,6 +107,10 @@ target_link_libraries(hesai_sdk_lib INTERFACE
+     ${OTHER_LIB}
+ )
+ 
++# Saved JT128 capture conversion; no network driver or ROS dependency.
++add_executable(outdoor_decode tool/outdoor_decode.cc)
++target_link_libraries(outdoor_decode PRIVATE hesai_sdk_lib)
++
+ # ============================================
+ # 条件编译定义
+ # ============================================
+diff --git a/driver/hesai_lidar_sdk.hpp b/driver/hesai_lidar_sdk.hpp
+index a7e082c..ff04e4a 100644
+--- a/driver/hesai_lidar_sdk.hpp
++++ b/driver/hesai_lidar_sdk.hpp
+@@ -238,7 +238,9 @@ public:
+       //get fault message
+       if (packet.packet_len == kFaultMessageLength 
+           || (packet.buffer[0] == 0xCD && packet.buffer[1] == 0xDC)
+-          || (packet.buffer[SOMEIP_OFFSET] == 0xCD && packet.buffer[SOMEIP_OFFSET + 1] == 0xDC)) {
++          // Native EE FF packets carry ordinary channel bytes at SOMEIP_OFFSET.
++          || ((packet.buffer[0] != 0xEE || packet.buffer[1] != 0xFF)
++              && packet.buffer[SOMEIP_OFFSET] == 0xCD && packet.buffer[SOMEIP_OFFSET + 1] == 0xDC)) {
+         if(device_fault_port_ != 0){
+           if(device_ip_address_ != packet.ip || device_fault_port_ != packet.port){
+             continue;
+diff --git a/libhesai/Lidar/lidar.h b/libhesai/Lidar/lidar.h
+index 7703c7f..b7e44f7 100644
+--- a/libhesai/Lidar/lidar.h
++++ b/libhesai/Lidar/lidar.h
+@@ -351,6 +351,12 @@ public:
+         break;
+       }
+       init_finish_[PointCloudParse] = true;
++      // PCAP initialization consumed a packet to select the parser, without
++      // decoding it. Return that real packet first when normal playback starts.
++      if (param.input_param.source_type == DATA_FROM_PCAP) {
++        initialized_packet_ = udp_packet;
++        return_initialized_packet_ = true;
++      }
+       init_running = false;
+       LogInfo("finish 2: The angle calibration file is finished loading");
+       /********************************************************************************/
+@@ -396,6 +402,11 @@ public:
+ 
+   // get one packet from origin_packets_buffer_, 
+   int GetOnePacket(UdpPacket &packet) {
++    if (return_initialized_packet_) {
++      packet = initialized_packet_;
++      return_initialized_packet_ = false;
++      return 0;
++    }
+     if (origin_packets_buffer_.try_pop_front(packet))  return 0;
+     else  return -1;
+   }
+@@ -734,6 +745,8 @@ public:
+   LidarDecodedFrame<T_Point> frame_;
+   u8Array_t correction_string_;
+   BlockingRing<UdpPacket, kPacketBufferSize> origin_packets_buffer_;
++  UdpPacket initialized_packet_;
++  bool return_initialized_packet_ = false;
+ private:
+   bool init_finish_[TotalStatus];           // 0: 基本初始化完成， 1：ptc初始化完成， 2：角度校准文件加载完成， 3：全部初始化完成
+   std::shared_ptr<UdpParser<T_Point>> udp_parser_;
+diff --git a/tool/outdoor_decode.cc b/tool/outdoor_decode.cc
+new file mode 100644
+index 0000000..95db145
+--- /dev/null
++++ b/tool/outdoor_decode.cc
+@@ -0,0 +1,102 @@
++// Decode the benchmark recorder's PCAP with official angle, optical and firing corrections.
++#include "hesai_lidar_sdk.hpp"
++#include <algorithm>
++#include <atomic>
++#include <chrono>
++#include <cstring>
++#include <filesystem>
++#include <fstream>
++#include <limits>
++#include <thread>
++#include <vector>
++
++using namespace hesai::lidar;
++
++#pragma pack(push, 1)
++struct OutputPoint {
++  float x, y, z, intensity;
++  double timestamp;  // Unix UTC seconds, including the per-laser firing offset.
++  uint16_t ring;
++};
++#pragma pack(pop)
++
++int main(int, char** argv) {
++  // Positional inputs are supplied by tests/convert_recording.py: PCAP, angles,
++  // firetime CSV, output directory, exclusive UTC cutoff in nanoseconds.
++  const std::filesystem::path output(argv[4]);
++  const uint64_t cutoff_ns = std::stoull(argv[5]);
++  std::filesystem::create_directories(output);
++  std::ofstream index(output / "scans.csv");
++  index.exceptions(std::ios::badbit | std::ios::failbit);
++  index << "frame_index,start_utc_ns,end_utc_ns,point_count,path,complete_scan\n";
++  std::atomic<bool> complete{false};
++  std::atomic<int64_t> last_callback{std::chrono::steady_clock::now().time_since_epoch().count()};
++
++  // timeSecond/timeNanosecond contain firing offsets; the SDK's ordinary
++  // timestamp member is packet time in UDP1.4 and must not be used here.
++  HesaiLidarSdk<LidarPointXYZICRTT> sdk;
++  DriverParam param;
++  param.input_param.source_type = DATA_FROM_PCAP;
++  param.input_param.pcap_path = argv[1];
++  param.input_param.correction_file_path = argv[2];
++  param.input_param.firetimes_path = argv[3];
++  param.input_param.use_ptc_connected = false;
++  param.decoder_param.pcap_play_synchronization = false;
++  param.decoder_param.pcap_play_in_loop = false;
++  param.decoder_param.distance_correction_flag = true;
++  param.decoder_param.use_timestamp_type = point_cloud_timestamp;
++  param.log_path = (output / "sdk.log").string();
++  sdk.Init(param);
++  const auto emit_frame = [&](const LidarDecodedFrame<LidarPointXYZICRTT>& frame) {
++    last_callback = std::chrono::steady_clock::now().time_since_epoch().count();
++    if (complete) return;  // Stop after the requested saved-data interval.
++    uint64_t start_ns = std::numeric_limits<uint64_t>::max(), end_ns = 0;
++    std::vector<OutputPoint> points;
++    points.reserve(frame.points_num);
++    for (uint32_t i = 0; i < frame.points_num; ++i) {
++      const auto& p = frame.points[i];
++      // This recording explicitly stores TAI calendar time; TAI-UTC = 37 s.
++      const uint64_t utc_ns = (p.timeSecond - 37) * 1000000000ULL + p.timeNanosecond;
++      start_ns = std::min(start_ns, utc_ns);
++      end_ns = std::max(end_ns, utc_ns);
++      points.push_back({p.x, p.y, p.z, float(p.intensity),
++                        double(p.timeSecond - 37) + double(p.timeNanosecond) * 1e-9, p.ring});
++    }
++    if (start_ns >= cutoff_ns) { complete = true; return; }
++    const auto filename = std::to_string(frame.frame_index) + ".bin";
++    std::ofstream scan(output / filename, std::ios::binary);
++    scan.exceptions(std::ios::badbit | std::ios::failbit);
++    scan.write(reinterpret_cast<const char*>(points.data()), points.size() * sizeof(OutputPoint));
++    index << frame.frame_index << ',' << start_ns << ',' << end_ns << ','
++          << points.size() << ',' << filename << ',' << (frame.scan_complete && frame.frame_index != 0) << '\n';
++  };
++  sdk.RegRecvCallback(std::function<void(const LidarDecodedFrame<LidarPointXYZICRTT>&)>(emit_frame));
++  sdk.Start();
++  std::cout << "lidar_type=" << sdk.lidar_ptr_->GetLidarType()
++            << " angle_loaded=" << *sdk.lidar_ptr_->GetGeneralParser()->getCorrectionLoadFlag()
++            << " firetime_loaded=" << *sdk.lidar_ptr_->GetGeneralParser()->getFiretimeLoadFlag()
++            << " optical_correction=" << param.decoder_param.distance_correction_flag << std::endl;
++  while (!complete) {
++    // The reader can reach EOF before queued packets have produced their frame.
++    const auto last = std::chrono::steady_clock::time_point(
++        std::chrono::steady_clock::duration(last_callback.load()));
++    if (sdk.lidar_ptr_->IsPlayEnded() && std::chrono::steady_clock::now() - last > std::chrono::seconds(1)) break;
++    std::this_thread::sleep_for(std::chrono::milliseconds(20));
++  }
++  sdk.Stop();
++  // At PCAP EOF there is no next azimuth crossing to publish the trailing
++  // partial revolution. Finish pending SDK work and retain those real returns.
++  auto& tail = sdk.lidar_ptr_->frame_;
++  if (!complete && tail.packet_num > 0) {
++    while (!sdk.lidar_ptr_->ComputeXYZIComplete(tail.packet_num))
++      std::this_thread::sleep_for(std::chrono::microseconds(100));
++    sdk.lidar_ptr_->GetGeneralParser()->FrameProcess(tail);
++    tail.points_num = 0;
++    for (uint32_t packet = 0; packet < tail.packet_num; ++packet) {
++      std::memmove(tail.points + tail.points_num, tail.points + packet * tail.per_points_num,
++                   tail.valid_points[packet] * sizeof(LidarPointXYZICRTT));
++      tail.points_num += tail.valid_points[packet];
++    }
++    emit_frame(tail);
++  }
++}

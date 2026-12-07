@@ -1,0 +1,140 @@
+{
+  "enabled": true,
+  "default_mode": "day",
+  "preset": "AMR with IR-Pass",
+  "fallback_presets": ["High Accuracy", "Default"],
+  "adaptive_lighting": {
+    "enabled": true,
+    "eval_interval_s": 0.2,
+    "ema_alpha": 0.25,
+    "night_enter_lux": 0.45,
+    "day_enter_lux": 0.90,
+    "night_enter_hold_s": 20.0,
+    "day_enter_hold_s": 3.0,
+    "glare_sat_threshold": 246,
+    "glare_sat_ratio_enter": 0.015,
+    "glare_upper_sat_ratio_enter": 0.020,
+    "glare_lux_enter": 1.20,
+    "glare_trigger_s": 1.0,
+    "glare_recover_hold_s": 20.0,
+    "fallback_night_luma": 45.0,
+    "fallback_day_luma": 85.0
+  },
+  "profiles": {
+    "day": {
+      "hardware_properties": {
+        "depth_auto_exposure": true,
+        "ir_brightness": 25,
+        "ir_ae_max_exposure_us": 4500,
+        "laser_control": 1,
+        "laser_energy_level": 6,
+        "noise_removal_filter_enable": true,
+        "noise_removal_max_diff": 128,
+        "noise_removal_max_speckle_size": 250,
+        "hw_noise_remove_enable": true,
+        "hw_noise_remove_threshold": 0.25
+      },
+      "sdk_filters": {
+        "ThresholdFilter": {
+          "enabled": true,
+          "params": {
+            "min": 200.0,
+            "max": 8000.0
+          }
+        },
+        "SpatialModerateFilter": {
+          "enabled": true,
+          "params": {
+            "magnitude": 1.0,
+            "disp_diff": 128.0,
+            "radius": 5.0
+          }
+        },
+        "TemporalFilter": {
+          "enabled": true,
+          "params": {
+            "diff_scale": 0.1,
+            "weight": 0.4
+          }
+        },
+        "FalsePositiveFilter": {
+          "enabled": true,
+          "params": {
+            "fpTextureSparsityFilterEnable": 1.0,
+            "fptsfROIMinYRatio": 0.0,
+            "fptsfROIMaxYRatio": 0.45,
+            "fptsfMaxSpeckleSize": 1300.0,
+            "fpEdgeBleedFilterEnable": 1.0,
+            "fpPatternAmbiguityFilterEnable": 1.0
+          }
+        }
+      },
+      "post_speckle_guard": {
+        "enabled": true,
+        "min_component_px": 100,
+        "depth_jump_m": 0.20
+      },
+      "upper_flicker_guard": {
+        "enabled": true,
+        "top_ratio": 0.45,
+        "dilate_kernel_px": 7,
+        "depth_tol_m": 0.35,
+        "min_consecutive": 2
+      }
+    },
+    "night": {
+      "hardware_properties": {
+        "depth_auto_exposure": true,
+        "ir_brightness": 65,
+        "ir_ae_max_exposure_us": 15000,
+        "laser_control": 1,
+        "laser_energy_level": 6,
+        "noise_removal_filter_enable": true,
+        "noise_removal_max_diff": 256,
+        "noise_removal_max_speckle_size": 80,
+        "hw_noise_remove_enable": true,
+        "hw_noise_remove_threshold": 0.12
+      },
+      "sdk_filters": {
+        "ThresholdFilter": {
+          "enabled": true,
+          "params": {
+            "min": 200.0,
+            "max": 8000.0
+          }
+        },
+        "SpatialModerateFilter": {
+          "enabled": true,
+          "params": {
+            "magnitude": 1.0,
+            "disp_diff": 160.0,
+            "radius": 5.0
+          }
+        },
+        "TemporalFilter": {
+          "enabled": true,
+          "params": {
+            "diff_scale": 0.1,
+            "weight": 0.45
+          }
+        },
+        "FalsePositiveFilter": {
+          "enabled": false,
+          "params": {
+            "fpTextureSparsityFilterEnable": 0.0,
+            "fpEdgeBleedFilterEnable": 0.0,
+            "fpPatternAmbiguityFilterEnable": 0.0
+          }
+        }
+      },
+      "post_speckle_guard": {
+        "enabled": true,
+        "min_component_px": 35,
+        "depth_jump_m": 0.25
+      },
+      "upper_flicker_guard": {
+        "enabled": false
+      }
+    }
+  }
+}

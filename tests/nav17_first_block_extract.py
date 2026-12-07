@@ -1,0 +1,83 @@
+"""Decode selected recorded sensor frames only; no ROS nodes or publishers."""
+from pathlib import Path
+import json
+import datetime
+import numpy as np
+import yaml
+import cv2
+import rosbag2_py
+from rclpy.serialization import deserialize_message
+from rosidl_runtime_py.utilities import get_message
+from sensor_msgs_py import point_cloud2
+
+ROOT=Path('/home/zhaolab/outdoor_navigation')
+BAG=ROOT/'runs/web_console/4d79c41720934ab69bc6c1ec75eb04ec/field_b9fe8f1842c340669bf28c5409b060c7/bag'
+OUT=ROOT/'runs/nav_review_20261117_11/events/newpath'
+OUT.mkdir(parents=True,exist_ok=True)
+meta=yaml.safe_load((BAG/'metadata.yaml').read_text())['rosbag2_bagfile_information']
+times=[1794885254.5,1794885255.52,1794885256.5]
+topics=['/camera/color/image_raw','/camera/aligned_depth_to_color/image_raw','/camera/color/camera_info',
+        '/sensors/lidar/points','/navigation/terrain_obstacles/rgbd','/navigation/terrain_obstacles/lidar',
+        '/local_costmap/costmap_raw','/global_costmap/costmap_raw',
+        '/navigation/planar_terrain','/navigation/planar_obstacles']
+result=[]
+for number,t in enumerate(times):
+    candidates=[f for f in meta['files'] if f['starting_time']['nanoseconds_since_epoch']/1e9<=t+.7 and
+                (f['starting_time']['nanoseconds_since_epoch']+f['duration']['nanoseconds'])/1e9>=t-.7]
+    found={}
+    for file in candidates:
+        r=rosbag2_py.SequentialReader()
+        r.open(rosbag2_py.StorageOptions(uri=str(BAG/file['path']),storage_id='mcap'),rosbag2_py.ConverterOptions('',''))
+        types={x.name:get_message(x.type) for x in r.get_all_topics_and_types() if x.name in topics}
+        r.set_filter(rosbag2_py.StorageFilter(topics=topics)); r.seek(int((t-.7)*1e9))
+        while r.has_next():
+            topic,data,ns=r.read_next()
+            if ns/1e9>t+.7:break
+            if topic in found and abs(found[topic][0]-t)<=abs(ns/1e9-t):continue
+            found[topic]=(ns/1e9,deserialize_message(data,types[topic]))
+    record=dict(index=number,target_time=t,beijing=datetime.datetime.fromtimestamp(t,datetime.timezone(datetime.timedelta(hours=8))).isoformat(),topics={})
+    for topic,(recv,m) in found.items():
+        name=topic.strip('/').replace('/','_')
+        info=dict(receive=recv)
+        if hasattr(m,'header'):
+            info.update(stamp=m.header.stamp.sec+m.header.stamp.nanosec/1e9,frame=m.header.frame_id)
+        if topic.endswith('image_raw'):
+            info.update(encoding=m.encoding,width=m.width,height=m.height)
+            raw=bytes(m.data)
+            if topic=='/camera/color/image_raw':
+                assert m.encoding in ('rgb8','bgr8')
+                a=np.frombuffer(raw,np.uint8).reshape(m.height,m.step)[:,:m.width*3].reshape(m.height,m.width,3)
+                if m.encoding=='rgb8':a=cv2.cvtColor(a,cv2.COLOR_RGB2BGR)
+                path=OUT/f'{number:02d}_rgb.jpg'; cv2.imwrite(str(path),a,[cv2.IMWRITE_JPEG_QUALITY,95])
+            else:
+                dtype={'16UC1':np.uint16,'32FC1':np.float32}[m.encoding]
+                a=np.frombuffer(raw,dtype).reshape(m.height,m.step//np.dtype(dtype).itemsize)[:,:m.width]
+                path=OUT/f'{number:02d}_depth.npy';np.save(path,a)
+            info['file']=path.name
+        elif topic.endswith('camera_info'):
+            info.update(k=list(m.k),d=list(m.d),width=m.width,height=m.height)
+        elif topic.endswith('costmap_raw'):
+            q=m.metadata
+            info.update(resolution=q.resolution,width=q.size_x,height=q.size_y,
+                        origin=[q.origin.position.x,q.origin.position.y,q.origin.position.z],orientation=[q.origin.orientation.x,q.origin.orientation.y,q.origin.orientation.z,q.origin.orientation.w])
+            path=OUT/f'{number:02d}_{name}.npy';np.save(path,np.asarray(m.data,np.uint8).reshape(q.size_y,q.size_x));info['file']=path.name
+        else:
+            p=point_cloud2.read_points_numpy(m,field_names=('x','y','z'),skip_nans=True).reshape(-1,3)
+            path=OUT/f'{number:02d}_{name}.npy';np.save(path,p);info.update(file=path.name,points=len(p))
+        record['topics'][topic]=info
+    result.append(record)
+    print(record['beijing'],len(found),flush=True)
+(OUT/'frames.json').write_text(json.dumps(result,indent=2))
+# Contact sheet of unmodified frames with time labels in a separate band.
+tiles=[]
+for r in result:
+    m=r['topics'].get('/camera/color/image_raw')
+    if not m:continue
+    frame=cv2.imread(str(OUT/m['file'])); thumb=cv2.resize(frame,(480,270))
+    tile=np.full((305,480,3),255,np.uint8);tile[35:]=thumb
+    cv2.putText(tile,f"{r['index']:02d}  {r['beijing'][11:19]}",(10,25),cv2.FONT_HERSHEY_SIMPLEX,.65,(0,0,0),1)
+    tiles.append(tile)
+while len(tiles)%3:tiles.append(np.full_like(tiles[0],255))
+sheet=np.vstack([np.hstack(tiles[i:i+3]) for i in range(0,len(tiles),3)])
+cv2.imwrite(str(OUT/'rgb_contact.jpg'),sheet,[cv2.IMWRITE_JPEG_QUALITY,95])
+print('OUTPUT',OUT,flush=True)

@@ -1,0 +1,111 @@
+# Default mapping profile: retain intermediate RGB-D/scan; dense/45-degree navigation offline.
+# Normal visual processing is unchanged at 1 Hz. Local terrain voxels stay 0.05 m.
+/rtabmap/rgbd_sync:
+  ros__parameters:
+    approx_sync: true
+    approx_sync_max_interval: 0.04
+    topic_queue_size: 30
+    sync_queue_size: 30
+    qos: 1
+    qos_camera_info: 1
+
+/rtabmap/rtabmap:
+  ros__parameters:
+    frame_id: base_link
+    map_frame_id: map
+    odom_frame_id: odom
+    # With odom_frame_id set, RTAB reads odom->base_link TF, not Odometry.
+    # Keep the original run's effective RTAB 0.23.13 TF variances (m^2/rad^2).
+    # The old odom_default_* keys were ignored; these are not FAST covariance.
+    odom_tf_linear_variance: 0.001
+    odom_tf_angular_variance: 0.001
+    publish_tf: true
+    subscribe_rgbd: true
+    subscribe_rgb: false
+    subscribe_depth: false
+    subscribe_scan_cloud: true
+    approx_sync: true
+    # RTAB 0.23.13 has no approx_sync_max_interval here; RGBDSync uses 0.04 above.
+    topic_queue_size: 50
+    sync_queue_size: 50
+    # Recorded RGB-D and scans are large; reliable DDS preserves fragment delivery.
+    qos: 1
+    qos_image: 1
+    qos_camera_info: 1
+    qos_scan: 1
+    qos_odom: 1
+    wait_for_transform: 0.2
+    # A numerical map->odom transform before visual recognition is not a located state.
+    pub_loc_pose_only_when_localizing: true
+    Rtabmap/DetectionRate: '1.0'
+    Rtabmap/CreateIntermediateNodes: 'true'
+    Mem/IntermediateNodeDataKept: 'true'
+    # Load the intermediate signatures needed by the cached canonical pose graph.
+    Mem/BadSignaturesIgnored: 'false'
+    RGBD/CreateOccupancyGrid: 'false'
+    Grid/DepthDecimation: '1'
+    Mem/BinDataKept: 'true'
+    # 32FC1 meters remain lossless BGRA PNG bytes; semantic_mapping decodes this explicit format.
+    Mem/SaveDepth16Format: 'false'
+    Mem/DepthCompressionFormat: '.png'
+    Mem/STMSize: '30'
+    RGBD/LinearUpdate: '0.1'
+    RGBD/AngularUpdate: '0.1'
+    RGBD/ProximityByTime: 'false'
+    RGBD/ProximityPathMaxNeighbors: '10'
+    RGBD/ProximityMaxGraphDepth: '50'
+    RGBD/LocalRadius: '10'
+    RGBD/ForceOdom3DoF: 'false'
+    # Preserve mapping behavior; mapping.launch overrides this to false in localization.
+    RGBD/StartAtOrigin: 'true'
+    # Keep the reference graph anchored at its start, not the latest observation.
+    RGBD/OptimizeFromGraphEnd: 'false'
+    Reg/Force3DoF: 'false'
+    # Appearance proposes historical nodes; metric visual alignment precedes ICP.
+    # Spatial proximity uses scans once the odometry has a valid map reference.
+    Reg/Strategy: '2'
+    Icp/PointToPlane: 'true'
+    Icp/VoxelSize: '0.1'
+    Icp/MaxCorrespondenceDistance: '0.5'
+    Icp/Iterations: '30'
+    Icp/CorrespondenceRatio: '0.2'
+    Icp/MaxTranslation: '0.5'
+    Kp/MaxFeatures: '300'
+    Vis/MaxFeatures: '300'
+    Mem/UseOdomFeatures: 'true'
+    Rtabmap/LoopThr: '0.11'
+    Vis/MinInliers: '16'
+    RGBD/MaxOdomCacheSize: '10'
+    RGBD/OptimizeMaxError: '5.0'
+    Icp/RangeMax: '30'
+    Grid/3D: 'true'
+    Grid/Sensor: '2'
+    Grid/CellSize: '0.05'
+    Grid/RangeMax: '20'
+    Grid/NormalsSegmentation: 'true'
+    Grid/MaxGroundAngle: '45'
+    Grid/MaxObstacleHeight: '0.0'
+    # Store classified surfaces. Empty-space ray tracing is outside this terrain-map scope.
+    Grid/RayTracing: 'false'
+    # Offline global assembler uses 0.3 m cells from nav_grid.yaml; local voxels stay 0.05 m.
+    # About eight ground-support nodes for finite maps comparable to the 480s run.
+    # This is native log-odds fusion, not an unbounded integer vote counter.
+    GridGlobal/ProbHit: '0.500001'
+    GridGlobal/ProbMiss: '0.49'
+    GridGlobal/OccupancyThr: '0.43'
+    GridGlobal/FootprintRadius: '0.0'
+    GridGlobal/Eroded: 'false'
+
+/depth_cloud:
+  ros__parameters:
+    approx_sync: true
+    approx_sync_max_interval: 0.04
+    topic_queue_size: 30
+    sync_queue_size: 30
+    qos: 1
+    qos_camera_info: 1
+    decimation: 2
+    min_depth: 0.2
+    max_depth: 8.0
+    voxel_size: 0.05
+    filter_nans: true

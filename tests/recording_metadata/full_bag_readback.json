@@ -1,0 +1,163 @@
+{
+  "bag": "/home/zhaolab/outdoor_navigation/tests/output/outdoor_walk01_full_v2/bag",
+  "message_counts": {
+    "/camera/depth/points": 2877,
+    "/camera/color/camera_info": 2877,
+    "/camera/aligned_depth_to_color/image_raw": 2877,
+    "/camera/color/image_raw": 2877,
+    "/sensors/imu/data": 38398,
+    "/sensors/lidar/points": 1915
+  },
+  "frame_ids": {
+    "/sensors/lidar/points": "lidar",
+    "/camera/color/image_raw": "camera_color_optical_frame",
+    "/camera/color/camera_info": "camera_color_optical_frame",
+    "/camera/aligned_depth_to_color/image_raw": "camera_color_optical_frame",
+    "/camera/depth/points": "camera_color_optical_frame",
+    "/sensors/imu/data": "base_link"
+  },
+  "schemas": {
+    "/sensors/lidar/points": {
+      "point_step": 26,
+      "fields": [
+        {
+          "name": "x",
+          "offset": 0,
+          "datatype": 7
+        },
+        {
+          "name": "y",
+          "offset": 4,
+          "datatype": 7
+        },
+        {
+          "name": "z",
+          "offset": 8,
+          "datatype": 7
+        },
+        {
+          "name": "intensity",
+          "offset": 12,
+          "datatype": 7
+        },
+        {
+          "name": "timestamp",
+          "offset": 16,
+          "datatype": 8
+        },
+        {
+          "name": "ring",
+          "offset": 24,
+          "datatype": 4
+        }
+      ]
+    },
+    "/camera/color/image_raw": {
+      "encoding": "rgb8",
+      "width": 640,
+      "height": 480
+    },
+    "/camera/color/camera_info": {
+      "width": 640,
+      "height": 480,
+      "k": [
+        366.2335510253906,
+        0.0,
+        322.04290771484375,
+        0.0,
+        366.3181457519531,
+        232.9751434326172,
+        0.0,
+        0.0,
+        1.0
+      ],
+      "d": [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    "/camera/aligned_depth_to_color/image_raw": {
+      "encoding": "32FC1",
+      "width": 640,
+      "height": 480
+    },
+    "/camera/depth/points": {
+      "point_step": 12,
+      "fields": [
+        {
+          "name": "x",
+          "offset": 0,
+          "datatype": 7
+        },
+        {
+          "name": "y",
+          "offset": 4,
+          "datatype": 7
+        },
+        {
+          "name": "z",
+          "offset": 8,
+          "datatype": 7
+        }
+      ]
+    },
+    "/sensors/imu/data": {
+      "orientation_covariance": [
+        -1.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0
+      ],
+      "first_angular_velocity": [
+        -0.0010623993584886193,
+        0.003321239259094,
+        -0.0009526705252937973
+      ],
+      "first_linear_acceleration": [
+        0.024064000695943832,
+        0.057089000940322876,
+        9.773214340209961
+      ]
+    }
+  },
+  "first_header_utc_ns": {
+    "/sensors/lidar/points": 1793620671867911200,
+    "/camera/color/image_raw": 1793620671964909000,
+    "/camera/color/camera_info": 1793620671964909000,
+    "/camera/aligned_depth_to_color/image_raw": 1793620671965157000,
+    "/camera/depth/points": 1793620671965157000,
+    "/sensors/imu/data": 1793620671975007549
+  },
+  "last_header_utc_ns": {
+    "/sensors/lidar/points": 1793620863805904200,
+    "/camera/color/image_raw": 1793620863900794000,
+    "/camera/color/camera_info": 1793620863900794000,
+    "/camera/aligned_depth_to_color/image_raw": 1793620863900697000,
+    "/camera/depth/points": 1793620863900697000,
+    "/sensors/imu/data": 1793620863971004156
+  },
+  "nonincreasing_headers": {
+    "/camera/depth/points": 0,
+    "/camera/color/camera_info": 0,
+    "/camera/aligned_depth_to_color/image_raw": 0,
+    "/camera/color/image_raw": 0,
+    "/sensors/imu/data": 0,
+    "/sensors/lidar/points": 0
+  },
+  "max_record_vs_header_ns": 0,
+  "lidar_point_count": 220497152,
+  "ring_range": [
+    0,
+    127
+  ],
+  "max_header_vs_first_point_ns": 238.4185791015625,
+  "longest_scan_seconds": 0.10052967071533203
+}

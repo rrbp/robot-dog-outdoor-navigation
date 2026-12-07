@@ -1,0 +1,1708 @@
+{
+  "checked_at": "2026-10-30T09:50:17.999465+00:00",
+  "datasets": {
+    "*camera_static30s_camera_only": {
+      "path": "/home/zhaolab/Data/benchmark_data/20261030_171543_406430_camera_static30s_camera_only",
+      "manifest": {
+        "schema_version": 1,
+        "state": "complete",
+        "mode": "camera_only",
+        "required_sensors": [
+          "rgb",
+          "depth"
+        ],
+        "config": {
+          "data_root": "/home/zhaolab/Data/benchmark_data",
+          "interface": "enP2p1s0",
+          "phc": "/dev/ptp0",
+          "lidar_ip": "192.168.1.201",
+          "ptp_domain": 0,
+          "width": 640,
+          "height": 480,
+          "fps": 15,
+          "queue_size": 64,
+          "minimum_free_gib": 5,
+          "no_data_seconds": 5,
+          "ready_timeout_seconds": 60,
+          "camera_ready_seconds": 10,
+          "ptp_discovery_seconds": 10,
+          "pcap_rotate_mb": 1000,
+          "joint_extrinsic": null
+        },
+        "created_ns": 1793351743406918526,
+        "requested_duration_seconds": 30.0,
+        "cross_sensor_accuracy": "unknown; not measured",
+        "timezone": "Asia/Shanghai",
+        "recording_started_ns": 1793351757349055086,
+        "software": {
+          "python": "3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]",
+          "packages": {
+            "pyorbbecsdk2": "2.1.2",
+            "numpy": "2.2.6",
+            "Pillow": "11.3.0"
+          }
+        },
+        "host_ntp": "NTP=yes\nNTPSynchronized=yes",
+        "usb_topology": "/:  Bus 001.Port 001: Dev 001, Class=root_hub, Driver=tegra-xusb/4p, 480M\n    |__ Port 002: Dev 004, If 0, Class=Video, Driver=uvcvideo, 480M\n    |__ Port 002: Dev 004, If 1, Class=Video, Driver=uvcvideo, 480M\n    |__ Port 002: Dev 004, If 2, Class=Video, Driver=uvcvideo, 480M\n    |__ Port 002: Dev 004, If 3, Class=Video, Driver=uvcvideo, 480M\n    |__ Port 002: Dev 004, If 4, Class=Video, Driver=uvcvideo, 480M\n    |__ Port 002: Dev 004, If 5, Class=Video, Driver=uvcvideo, 480M\n    |__ Port 002: Dev 004, If 6, Class=Human Interface Device, Driver=usbhid, 480M\n    |__ Port 003: Dev 002, If 0, Class=Wireless, Driver=rtk_btusb, 12M\n    |__ Port 003: Dev 002, If 1, Class=Wireless, Driver=rtk_btusb, 12M\n    |__ Port 004: Dev 003, If 0, Class=Hub, Driver=hub/4p, 480M\n/:  Bus 002.Port 001: Dev 001, Class=root_hub, Driver=tegra-xusb/4p, 10000M/x2\n    |__ Port 003: Dev 002, If 0, Class=Hub, Driver=hub/4p, 10000M\n",
+        "lidar": {
+          "status": "not_recorded",
+          "reason": "explicit camera-only mode"
+        },
+        "time_reference": {
+          "host": "CLOCK_REALTIME",
+          "camera_global_timescale": "Unix UTC",
+          "precision_note": "PTP status/offset and transport latency are not cross-sensor acquisition accuracy"
+        },
+        "camera": {
+          "name": "Orbbec Gemini 336L",
+          "serial": "CP82841000GE",
+          "firmware": "1.3.70",
+          "sdk": "2.1.2",
+          "clock": "CLOCK_REALTIME / Unix UTC microseconds",
+          "timestamp_reference": "SDK native; Gemini 330 default exposure-end; not corrected to exposure midpoint",
+          "frame_sync": true,
+          "frame_aggregate_mode": "ANY_SITUATION; retain unpaired frames",
+          "depth_registration": "native depth; alignment disabled",
+          "rgb": {
+            "width": 640,
+            "height": 480,
+            "fps": 15,
+            "format": "OBFormat.RGB"
+          },
+          "depth": {
+            "width": 640,
+            "height": 480,
+            "fps": 15,
+            "format": "OBFormat.Y16"
+          }
+        },
+        "camera_captured": {
+          "rgb": 460,
+          "depth": 460
+        },
+        "camera_device_gaps": {
+          "rgb": 0,
+          "depth": 0
+        },
+        "recording_ended_ns": 1793351788044513312,
+        "writer": {
+          "saved": {
+            "rgb": 460,
+            "depth": 460
+          },
+          "queue_overflows": 0,
+          "high_water": 2,
+          "error": null,
+          "remaining": 0
+        },
+        "stop_reason": "duration_completed",
+        "synchronization_lost": false,
+        "sync_bad_intervals_ns": []
+      },
+      "quality": {
+        "schema_version": 1,
+        "dataset": "/home/zhaolab/Data/benchmark_data/20261030_171543_406430_camera_static30s_camera_only",
+        "mode": "camera_only",
+        "status": "pass",
+        "issues": [],
+        "streams": {
+          "rgb": {
+            "frames": 460,
+            "fps": 14.985236603663704,
+            "frame_id_gaps": 0,
+            "invalid_timestamps": 0,
+            "first_global_us": 1793351757342920,
+            "last_global_us": 1793351787973067,
+            "pixel_hash_verified": 460,
+            "file_errors": [],
+            "unindexed_file_count": 0,
+            "depth_scales_mm": [],
+            "sampled_nonzero_ratio": []
+          },
+          "depth": {
+            "frames": 460,
+            "fps": 14.985183277606298,
+            "frame_id_gaps": 0,
+            "invalid_timestamps": 0,
+            "first_global_us": 1793351757343131,
+            "last_global_us": 1793351787973387,
+            "pixel_hash_verified": 460,
+            "file_errors": [],
+            "unindexed_file_count": 0,
+            "depth_scales_mm": [
+              1.0
+            ],
+            "sampled_nonzero_ratio": [
+              0.4078645833333333,
+              0.41018229166666664,
+              0.406328125,
+              0.4091015625,
+              0.40932291666666665,
+              0.407890625,
+              0.4094140625,
+              0.4075520833333333,
+              0.4068880208333333,
+              0.40794270833333335,
+              0.40774739583333336,
+              0.40947916666666667,
+              0.4080729166666667,
+              0.40692708333333333,
+              0.4090755208333333,
+              0.4050390625,
+              0.4085546875,
+              0.40915364583333336,
+              0.40684895833333334,
+              0.40856770833333333
+            ]
+          }
+        },
+        "lidar": {
+          "packets": {},
+          "sequence_missing": 0,
+          "sequence_duplicates": 0,
+          "sequence_reorder_or_reset": 0,
+          "parse_errors": 0,
+          "snaplen_truncations": 0,
+          "incomplete_records": 0,
+          "first_receive_ns": null,
+          "last_receive_ns": null,
+          "first_lidar_utc_us": null,
+          "last_lidar_utc_us": null,
+          "first_lidar_raw_us": null,
+          "last_lidar_raw_us": null,
+          "raw_to_utc_subtract_seconds": 0,
+          "max_receive_gap_ms": 0.0,
+          "sampled_receive_minus_lidar_us": [],
+          "pcap_files": 0,
+          "kernel_drops": null,
+          "status": "not_recorded",
+          "read_error": null
+        },
+        "calibration_verified": true,
+        "storage_integrity": "verified",
+        "clock_synchronization": {
+          "status": "maintained",
+          "scope": "camera global mapping only; no lidar/PTP",
+          "samples": 30,
+          "log_error": null,
+          "bad_intervals_ns": []
+        },
+        "actual_cross_sensor_timing_accuracy": {
+          "status": "unknown",
+          "measured_error_us": null,
+          "explanation": "PTP lock, reported servo offset and receive-time differences do not measure acquisition alignment"
+        },
+        "joint_extrinsic_status": "uncalibrated",
+        "summary": "Result: pass | RGB 460 / Depth 460 | CAMERA ONLY; LiDAR not recorded\nClock status: maintained; actual cross-sensor accuracy: UNKNOWN\n"
+      }
+    },
+    "*camera_endurance10m_camera_only": {
+      "path": "/home/zhaolab/Data/benchmark_data/20261030_172131_465871_camera_endurance10m_camera_only",
+      "manifest": {
+        "schema_version": 1,
+        "state": "complete",
+        "mode": "camera_only",
+        "required_sensors": [
+          "rgb",
+          "depth"
+        ],
+        "config": {
+          "data_root": "/home/zhaolab/Data/benchmark_data",
+          "interface": "enP2p1s0",
+          "phc": "/dev/ptp0",
+          "lidar_ip": "192.168.1.201",
+          "ptp_domain": 0,
+          "width": 640,
+          "height": 480,
+          "fps": 15,
+          "queue_size": 64,
+          "minimum_free_gib": 5,
+          "no_data_seconds": 5,
+          "ready_timeout_seconds": 60,
+          "camera_ready_seconds": 10,
+          "ptp_discovery_seconds": 10,
+          "pcap_rotate_mb": 1000,
+          "joint_extrinsic": null
+        },
+        "created_ns": 1793352091466353217,
+        "requested_duration_seconds": 600.0,
+        "cross_sensor_accuracy": "unknown; not measured",
+        "timezone": "Asia/Shanghai",
+        "recording_started_ns": 1793352105408340077,
+        "software": {
+          "python": "3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]",
+          "packages": {
+            "pyorbbecsdk2": "2.1.2",
+            "numpy": "2.2.6",
+            "Pillow": "11.3.0"
+          }
+        },
+        "host_ntp": "NTP=yes\nNTPSynchronized=yes",
+        "usb_topology": "/:  Bus 001.Port 001: Dev 001, Class=root_hub, Driver=tegra-xusb/4p, 480M\n    |__ Port 002: Dev 004, If 0, Class=Video, Driver=uvcvideo, 480M\n    |__ Port 002: Dev 004, If 1, Class=Video, Driver=[none], 480M\n    |__ Port 002: Dev 004, If 2, Class=Video, Driver=uvcvideo, 480M\n    |__ Port 002: Dev 004, If 3, Class=Video, Driver=uvcvideo, 480M\n    |__ Port 002: Dev 004, If 4, Class=Video, Driver=uvcvideo, 480M\n    |__ Port 002: Dev 004, If 5, Class=Video, Driver=[none], 480M\n    |__ Port 002: Dev 004, If 6, Class=Human Interface Device, Driver=usbhid, 480M\n    |__ Port 003: Dev 002, If 0, Class=Wireless, Driver=rtk_btusb, 12M\n    |__ Port 003: Dev 002, If 1, Class=Wireless, Driver=rtk_btusb, 12M\n    |__ Port 004: Dev 003, If 0, Class=Hub, Driver=hub/4p, 480M\n/:  Bus 002.Port 001: Dev 001, Class=root_hub, Driver=tegra-xusb/4p, 10000M/x2\n    |__ Port 003: Dev 002, If 0, Class=Hub, Driver=hub/4p, 10000M\n",
+        "lidar": {
+          "status": "not_recorded",
+          "reason": "explicit camera-only mode"
+        },
+        "time_reference": {
+          "host": "CLOCK_REALTIME",
+          "camera_global_timescale": "Unix UTC",
+          "precision_note": "PTP status/offset and transport latency are not cross-sensor acquisition accuracy"
+        },
+        "camera": {
+          "name": "Orbbec Gemini 336L",
+          "serial": "CP82841000GE",
+          "firmware": "1.3.70",
+          "sdk": "2.1.2",
+          "clock": "CLOCK_REALTIME / Unix UTC microseconds",
+          "timestamp_reference": "SDK native; Gemini 330 default exposure-end; not corrected to exposure midpoint",
+          "frame_sync": true,
+          "frame_aggregate_mode": "ANY_SITUATION; retain unpaired frames",
+          "depth_registration": "native depth; alignment disabled",
+          "rgb": {
+            "width": 640,
+            "height": 480,
+            "fps": 15,
+            "format": "OBFormat.RGB"
+          },
+          "depth": {
+            "width": 640,
+            "height": 480,
+            "fps": 15,
+            "format": "OBFormat.Y16"
+          }
+        },
+        "camera_captured": {
+          "rgb": 9003,
+          "depth": 9003
+        },
+        "camera_device_gaps": {
+          "rgb": 0,
+          "depth": 0
+        },
+        "recording_ended_ns": 1793352706242474009,
+        "writer": {
+          "saved": {
+            "rgb": 9003,
+            "depth": 9003
+          },
+          "queue_overflows": 0,
+          "high_water": 16,
+          "error": null,
+          "remaining": 0
+        },
+        "stop_reason": "duration_completed",
+        "synchronization_lost": false,
+        "sync_bad_intervals_ns": []
+      },
+      "quality": {
+        "schema_version": 1,
+        "dataset": "/home/zhaolab/Data/benchmark_data/20261030_172131_465871_camera_endurance10m_camera_only",
+        "mode": "camera_only",
+        "status": "pass",
+        "issues": [],
+        "streams": {
+          "rgb": {
+            "frames": 9003,
+            "fps": 14.984147880123421,
+            "frame_id_gaps": 0,
+            "invalid_timestamps": 0,
+            "first_global_us": 1793352105403771,
+            "last_global_us": 1793352706172001,
+            "pixel_hash_verified": 9003,
+            "file_errors": [],
+            "empty_png_files": 0,
+            "unindexed_file_count": 0,
+            "depth_scales_mm": [],
+            "sampled_nonzero_ratio": []
+          },
+          "depth": {
+            "frames": 9003,
+            "fps": 14.984154913670594,
+            "frame_id_gaps": 0,
+            "invalid_timestamps": 0,
+            "first_global_us": 1793352105403948,
+            "last_global_us": 1793352706171896,
+            "pixel_hash_verified": 9003,
+            "file_errors": [],
+            "empty_png_files": 0,
+            "unindexed_file_count": 0,
+            "depth_scales_mm": [
+              1.0
+            ],
+            "sampled_nonzero_ratio": [
+              0.42356770833333335,
+              0.4201302083333333,
+              0.4187369791666667,
+              0.0161328125,
+              0.41912760416666667,
+              0.3848046875,
+              0.0640625,
+              0.44990885416666665,
+              0.45033854166666665,
+              0.44850260416666665,
+              0.44854166666666667,
+              0.08162760416666667,
+              0.4458203125,
+              0.12014322916666667,
+              0.16522135416666667,
+              0.4778645833333333,
+              0.4801432291666667,
+              0.4805859375,
+              0.48151041666666666,
+              0.48149739583333334,
+              0.48169270833333333
+            ]
+          }
+        },
+        "lidar": {
+          "packets": {},
+          "sequence_missing": 0,
+          "sequence_duplicates": 0,
+          "sequence_reorder_or_reset": 0,
+          "parse_errors": 0,
+          "snaplen_truncations": 0,
+          "incomplete_records": 0,
+          "first_receive_ns": null,
+          "last_receive_ns": null,
+          "first_lidar_utc_us": null,
+          "last_lidar_utc_us": null,
+          "first_lidar_raw_us": null,
+          "last_lidar_raw_us": null,
+          "raw_to_utc_subtract_seconds": 0,
+          "max_receive_gap_ms": 0.0,
+          "sampled_receive_minus_lidar_us": [],
+          "pcap_files": 0,
+          "kernel_drops": null,
+          "status": "not_recorded",
+          "read_error": null
+        },
+        "calibration_verified": true,
+        "storage_integrity": "verified",
+        "storage_issues": [],
+        "clock_synchronization": {
+          "status": "maintained",
+          "scope": "camera global mapping only; no lidar/PTP",
+          "samples": 568,
+          "log_error": null,
+          "bad_intervals_ns": []
+        },
+        "actual_cross_sensor_timing_accuracy": {
+          "status": "unknown",
+          "measured_error_us": null,
+          "explanation": "PTP lock, reported servo offset and receive-time differences do not measure acquisition alignment"
+        },
+        "joint_extrinsic_status": "uncalibrated",
+        "summary": "Result: pass | RGB 9003 / Depth 9003 | CAMERA ONLY; LiDAR not recorded\nClock status: maintained; actual cross-sensor accuracy: UNKNOWN\n"
+      }
+    },
+    "*test_ctrlc_camera_only": {
+      "path": "/home/zhaolab/Data/benchmark_data/20261030_173950_483130_test_ctrlc_camera_only",
+      "manifest": {
+        "schema_version": 1,
+        "state": "complete",
+        "mode": "camera_only",
+        "required_sensors": [
+          "rgb",
+          "depth"
+        ],
+        "config": {
+          "data_root": "/home/zhaolab/Data/benchmark_data",
+          "interface": "enP2p1s0",
+          "phc": "/dev/ptp0",
+          "lidar_ip": "192.168.1.201",
+          "ptp_domain": 0,
+          "width": 640,
+          "height": 480,
+          "fps": 15,
+          "queue_size": 64,
+          "minimum_free_gib": 5,
+          "no_data_seconds": 5,
+          "ready_timeout_seconds": 60,
+          "camera_ready_seconds": 10,
+          "ptp_discovery_seconds": 10,
+          "pcap_rotate_mb": 1000,
+          "joint_extrinsic": null
+        },
+        "created_ns": 1793353190483599362,
+        "requested_duration_seconds": 300.0,
+        "cross_sensor_accuracy": "unknown; not measured",
+        "timezone": "Asia/Shanghai",
+        "recording_started_ns": 1793353204301464625,
+        "software": {
+          "python": "3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]",
+          "packages": {
+            "pyorbbecsdk2": "2.1.2",
+            "numpy": "2.2.6",
+            "Pillow": "11.3.0"
+          }
+        },
+        "host_ntp": "NTP=yes\nNTPSynchronized=yes",
+        "usb_topology": "/:  Bus 001.Port 001: Dev 001, Class=root_hub, Driver=tegra-xusb/4p, 480M\n    |__ Port 002: Dev 004, If 0, Class=Video, Driver=uvcvideo, 480M\n    |__ Port 002: Dev 004, If 1, Class=Video, Driver=[none], 480M\n    |__ Port 002: Dev 004, If 2, Class=Video, Driver=uvcvideo, 480M\n    |__ Port 002: Dev 004, If 3, Class=Video, Driver=uvcvideo, 480M\n    |__ Port 002: Dev 004, If 4, Class=Video, Driver=uvcvideo, 480M\n    |__ Port 002: Dev 004, If 5, Class=Video, Driver=[none], 480M\n    |__ Port 002: Dev 004, If 6, Class=Human Interface Device, Driver=usbhid, 480M\n    |__ Port 003: Dev 002, If 0, Class=Wireless, Driver=rtk_btusb, 12M\n    |__ Port 003: Dev 002, If 1, Class=Wireless, Driver=rtk_btusb, 12M\n    |__ Port 004: Dev 003, If 0, Class=Hub, Driver=hub/4p, 480M\n/:  Bus 002.Port 001: Dev 001, Class=root_hub, Driver=tegra-xusb/4p, 10000M/x2\n    |__ Port 003: Dev 002, If 0, Class=Hub, Driver=hub/4p, 10000M\n",
+        "lidar": {
+          "status": "not_recorded",
+          "reason": "explicit camera-only mode"
+        },
+        "time_reference": {
+          "host": "CLOCK_REALTIME",
+          "camera_global_timescale": "Unix UTC",
+          "precision_note": "PTP status/offset and transport latency are not cross-sensor acquisition accuracy"
+        },
+        "camera": {
+          "name": "Orbbec Gemini 336L",
+          "serial": "CP82841000GE",
+          "firmware": "1.3.70",
+          "sdk": "2.1.2",
+          "clock": "CLOCK_REALTIME / Unix UTC microseconds",
+          "timestamp_reference": "SDK native; Gemini 330 default exposure-end; not corrected to exposure midpoint",
+          "frame_sync": true,
+          "frame_aggregate_mode": "ANY_SITUATION; retain unpaired frames",
+          "depth_registration": "native depth; alignment disabled",
+          "rgb": {
+            "width": 640,
+            "height": 480,
+            "fps": 15,
+            "format": "OBFormat.RGB"
+          },
+          "depth": {
+            "width": 640,
+            "height": 480,
+            "fps": 15,
+            "format": "OBFormat.Y16"
+          }
+        },
+        "camera_captured": {
+          "rgb": 769,
+          "depth": 769
+        },
+        "camera_device_gaps": {
+          "rgb": 0,
+          "depth": 0
+        },
+        "recording_ended_ns": 1793353255619631925,
+        "writer": {
+          "saved": {
+            "rgb": 769,
+            "depth": 769
+          },
+          "queue_overflows": 0,
+          "high_water": 2,
+          "error": null,
+          "remaining": 0
+        },
+        "stop_reason": "user_stop",
+        "synchronization_lost": false,
+        "sync_bad_intervals_ns": []
+      },
+      "quality": {
+        "schema_version": 1,
+        "dataset": "/home/zhaolab/Data/benchmark_data/20261030_173950_483130_test_ctrlc_camera_only",
+        "mode": "camera_only",
+        "status": "pass",
+        "issues": [],
+        "streams": {
+          "rgb": {
+            "frames": 769,
+            "fps": 14.984251902443935,
+            "frame_id_gaps": 0,
+            "invalid_timestamps": 0,
+            "first_global_us": 1793353204296220,
+            "last_global_us": 1793353255550030,
+            "pixel_hash_verified": 769,
+            "file_errors": [],
+            "empty_png_files": 0,
+            "unindexed_file_count": 0,
+            "depth_scales_mm": [],
+            "sampled_nonzero_ratio": []
+          },
+          "depth": {
+            "frames": 769,
+            "fps": 14.984276167857997,
+            "frame_id_gaps": 0,
+            "invalid_timestamps": 0,
+            "first_global_us": 1793353204296398,
+            "last_global_us": 1793353255550125,
+            "pixel_hash_verified": 769,
+            "file_errors": [],
+            "empty_png_files": 0,
+            "unindexed_file_count": 0,
+            "depth_scales_mm": [
+              1.0
+            ],
+            "sampled_nonzero_ratio": [
+              0.47875,
+              0.48125,
+              0.4799088541666667,
+              0.481484375,
+              0.48302083333333334,
+              0.47822916666666665,
+              0.4821875,
+              0.48127604166666665,
+              0.48071614583333333,
+              0.4812109375,
+              0.4811067708333333,
+              0.47967447916666667,
+              0.48217447916666667,
+              0.4800520833333333,
+              0.48203125,
+              0.4808854166666667,
+              0.48227864583333335,
+              0.48184895833333335,
+              0.4776302083333333,
+              0.4821875,
+              0.4812239583333333
+            ]
+          }
+        },
+        "lidar": {
+          "packets": {},
+          "sequence_missing": 0,
+          "sequence_duplicates": 0,
+          "sequence_reorder_or_reset": 0,
+          "parse_errors": 0,
+          "snaplen_truncations": 0,
+          "incomplete_records": 0,
+          "first_receive_ns": null,
+          "last_receive_ns": null,
+          "first_lidar_utc_us": null,
+          "last_lidar_utc_us": null,
+          "first_lidar_raw_us": null,
+          "last_lidar_raw_us": null,
+          "raw_to_utc_subtract_seconds": 0,
+          "max_receive_gap_ms": 0.0,
+          "sampled_receive_minus_lidar_us": [],
+          "pcap_files": 0,
+          "kernel_drops": null,
+          "status": "not_recorded",
+          "read_error": null
+        },
+        "calibration_verified": true,
+        "storage_integrity": "verified",
+        "storage_issues": [],
+        "clock_synchronization": {
+          "status": "maintained",
+          "scope": "camera global mapping only; no lidar/PTP",
+          "samples": 50,
+          "log_error": null,
+          "bad_intervals_ns": []
+        },
+        "actual_cross_sensor_timing_accuracy": {
+          "status": "unknown",
+          "measured_error_us": null,
+          "explanation": "PTP lock, reported servo offset and receive-time differences do not measure acquisition alignment"
+        },
+        "joint_extrinsic_status": "uncalibrated",
+        "summary": "Result: pass | RGB 769 / Depth 769 | CAMERA ONLY; LiDAR not recorded\nClock status: maintained; actual cross-sensor accuracy: UNKNOWN\n"
+      }
+    },
+    "*test_write_failure_camera_only": {
+      "path": "/home/zhaolab/Data/benchmark_data/20261030_173557_943923_test_write_failure_camera_only",
+      "manifest": {
+        "schema_version": 1,
+        "state": "failed",
+        "mode": "camera_only",
+        "required_sensors": [
+          "rgb",
+          "depth"
+        ],
+        "config": {
+          "data_root": "/home/zhaolab/Data/benchmark_data",
+          "interface": "enP2p1s0",
+          "phc": "/dev/ptp0",
+          "lidar_ip": "192.168.1.201",
+          "ptp_domain": 0,
+          "width": 640,
+          "height": 480,
+          "fps": 15,
+          "queue_size": 64,
+          "minimum_free_gib": 5,
+          "no_data_seconds": 5,
+          "ready_timeout_seconds": 60,
+          "camera_ready_seconds": 10,
+          "ptp_discovery_seconds": 10,
+          "pcap_rotate_mb": 1000,
+          "joint_extrinsic": null,
+          "test_fault_injection": "write_failure"
+        },
+        "created_ns": 1793352957944300817,
+        "requested_duration_seconds": 12.0,
+        "cross_sensor_accuracy": "unknown; not measured",
+        "timezone": "Asia/Shanghai",
+        "recording_started_ns": 1793352971695689803,
+        "software": {
+          "python": "3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]",
+          "packages": {
+            "pyorbbecsdk2": "2.1.2",
+            "numpy": "2.2.6",
+            "Pillow": "11.3.0"
+          }
+        },
+        "host_ntp": "NTP=yes\nNTPSynchronized=yes",
+        "usb_topology": "/:  Bus 001.Port 001: Dev 001, Class=root_hub, Driver=tegra-xusb/4p, 480M\n    |__ Port 002: Dev 004, If 0, Class=Video, Driver=uvcvideo, 480M\n    |__ Port 002: Dev 004, If 1, Class=Video, Driver=[none], 480M\n    |__ Port 002: Dev 004, If 2, Class=Video, Driver=uvcvideo, 480M\n    |__ Port 002: Dev 004, If 3, Class=Video, Driver=uvcvideo, 480M\n    |__ Port 002: Dev 004, If 4, Class=Video, Driver=uvcvideo, 480M\n    |__ Port 002: Dev 004, If 5, Class=Video, Driver=[none], 480M\n    |__ Port 002: Dev 004, If 6, Class=Human Interface Device, Driver=usbhid, 480M\n    |__ Port 003: Dev 002, If 0, Class=Wireless, Driver=rtk_btusb, 12M\n    |__ Port 003: Dev 002, If 1, Class=Wireless, Driver=rtk_btusb, 12M\n    |__ Port 004: Dev 003, If 0, Class=Hub, Driver=hub/4p, 480M\n/:  Bus 002.Port 001: Dev 001, Class=root_hub, Driver=tegra-xusb/4p, 10000M/x2\n    |__ Port 003: Dev 002, If 0, Class=Hub, Driver=hub/4p, 10000M\n",
+        "lidar": {
+          "status": "not_recorded",
+          "reason": "explicit camera-only mode"
+        },
+        "time_reference": {
+          "host": "CLOCK_REALTIME",
+          "camera_global_timescale": "Unix UTC",
+          "precision_note": "PTP status/offset and transport latency are not cross-sensor acquisition accuracy"
+        },
+        "camera": {
+          "name": "Orbbec Gemini 336L",
+          "serial": "CP82841000GE",
+          "firmware": "1.3.70",
+          "sdk": "2.1.2",
+          "clock": "CLOCK_REALTIME / Unix UTC microseconds",
+          "timestamp_reference": "SDK native; Gemini 330 default exposure-end; not corrected to exposure midpoint",
+          "frame_sync": true,
+          "frame_aggregate_mode": "ANY_SITUATION; retain unpaired frames",
+          "depth_registration": "native depth; alignment disabled",
+          "rgb": {
+            "width": 640,
+            "height": 480,
+            "fps": 15,
+            "format": "OBFormat.RGB"
+          },
+          "depth": {
+            "width": 640,
+            "height": 480,
+            "fps": 15,
+            "format": "OBFormat.Y16"
+          }
+        },
+        "recording_ended_ns": 1793352973764803692,
+        "writer": {
+          "saved": {
+            "rgb": 29,
+            "depth": 29
+          },
+          "queue_overflows": 0,
+          "high_water": 3,
+          "error": "OSError: [Errno 28] test injection: disk full",
+          "remaining": 3
+        },
+        "stop_reason": "write_failure: OSError: [Errno 28] test injection: disk full",
+        "synchronization_lost": false,
+        "sync_bad_intervals_ns": []
+      },
+      "quality": {
+        "schema_version": 1,
+        "dataset": "/home/zhaolab/Data/benchmark_data/20261030_173557_943923_test_write_failure_camera_only",
+        "mode": "camera_only",
+        "status": "needs_check",
+        "issues": [
+          "Local image writer loss/error",
+          "Recording did not finish normally"
+        ],
+        "streams": {
+          "rgb": {
+            "frames": 29,
+            "fps": 14.984440264261307,
+            "frame_id_gaps": 0,
+            "invalid_timestamps": 0,
+            "first_global_us": 1793352971690210,
+            "last_global_us": 1793352973558815,
+            "pixel_hash_verified": 29,
+            "file_errors": [],
+            "empty_png_files": 0,
+            "unindexed_file_count": 0,
+            "depth_scales_mm": [],
+            "sampled_nonzero_ratio": []
+          },
+          "depth": {
+            "frames": 29,
+            "fps": 14.984889344619809,
+            "frame_id_gaps": 0,
+            "invalid_timestamps": 0,
+            "first_global_us": 1793352971690377,
+            "last_global_us": 1793352973558926,
+            "pixel_hash_verified": 29,
+            "file_errors": [],
+            "empty_png_files": 0,
+            "unindexed_file_count": 0,
+            "depth_scales_mm": [
+              1.0
+            ],
+            "sampled_nonzero_ratio": [
+              0.48119791666666667,
+              0.48227864583333335,
+              0.4845052083333333,
+              0.4795703125,
+              0.47912760416666667,
+              0.4822916666666667,
+              0.4810546875,
+              0.4824348958333333,
+              0.4812369791666667,
+              0.4815494791666667,
+              0.4824348958333333,
+              0.4818880208333333,
+              0.4809375,
+              0.4828515625,
+              0.4803385416666667,
+              0.4813541666666667,
+              0.48309895833333333,
+              0.4833203125,
+              0.4835546875,
+              0.48440104166666664,
+              0.4837890625,
+              0.48401041666666667,
+              0.4837239583333333,
+              0.4814322916666667,
+              0.4806901041666667,
+              0.48098958333333336,
+              0.4812239583333333,
+              0.4827734375,
+              0.4832421875
+            ]
+          }
+        },
+        "lidar": {
+          "packets": {},
+          "sequence_missing": 0,
+          "sequence_duplicates": 0,
+          "sequence_reorder_or_reset": 0,
+          "parse_errors": 0,
+          "snaplen_truncations": 0,
+          "incomplete_records": 0,
+          "first_receive_ns": null,
+          "last_receive_ns": null,
+          "first_lidar_utc_us": null,
+          "last_lidar_utc_us": null,
+          "first_lidar_raw_us": null,
+          "last_lidar_raw_us": null,
+          "raw_to_utc_subtract_seconds": 0,
+          "max_receive_gap_ms": 0.0,
+          "sampled_receive_minus_lidar_us": [],
+          "pcap_files": 0,
+          "kernel_drops": null,
+          "status": "not_recorded",
+          "read_error": null
+        },
+        "calibration_verified": true,
+        "storage_integrity": "needs_check",
+        "storage_issues": [
+          "Local image writer loss/error"
+        ],
+        "clock_synchronization": {
+          "status": "maintained",
+          "scope": "camera global mapping only; no lidar/PTP",
+          "samples": 3,
+          "log_error": null,
+          "bad_intervals_ns": []
+        },
+        "actual_cross_sensor_timing_accuracy": {
+          "status": "unknown",
+          "measured_error_us": null,
+          "explanation": "PTP lock, reported servo offset and receive-time differences do not measure acquisition alignment"
+        },
+        "joint_extrinsic_status": "uncalibrated",
+        "summary": "Result: needs_check | RGB 29 / Depth 29 | CAMERA ONLY; LiDAR not recorded\nClock status: maintained; actual cross-sensor accuracy: UNKNOWN\nLocal image writer loss/error\nRecording did not finish normally"
+      }
+    },
+    "*test_low_disk_camera_only": {
+      "path": "/home/zhaolab/Data/benchmark_data/20261030_173645_292636_test_low_disk_camera_only",
+      "manifest": {
+        "schema_version": 1,
+        "state": "failed",
+        "mode": "camera_only",
+        "required_sensors": [
+          "rgb",
+          "depth"
+        ],
+        "config": {
+          "data_root": "/home/zhaolab/Data/benchmark_data",
+          "interface": "enP2p1s0",
+          "phc": "/dev/ptp0",
+          "lidar_ip": "192.168.1.201",
+          "ptp_domain": 0,
+          "width": 640,
+          "height": 480,
+          "fps": 15,
+          "queue_size": 64,
+          "minimum_free_gib": 5,
+          "no_data_seconds": 5,
+          "ready_timeout_seconds": 60,
+          "camera_ready_seconds": 10,
+          "ptp_discovery_seconds": 10,
+          "pcap_rotate_mb": 1000,
+          "joint_extrinsic": null,
+          "test_fault_injection": "low_disk"
+        },
+        "created_ns": 1793353005292981370,
+        "requested_duration_seconds": 12.0,
+        "cross_sensor_accuracy": "unknown; not measured",
+        "timezone": "Asia/Shanghai",
+        "recording_started_ns": 1793353019173144070,
+        "software": {
+          "python": "3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]",
+          "packages": {
+            "pyorbbecsdk2": "2.1.2",
+            "numpy": "2.2.6",
+            "Pillow": "11.3.0"
+          }
+        },
+        "host_ntp": "NTP=yes\nNTPSynchronized=yes",
+        "usb_topology": "/:  Bus 001.Port 001: Dev 001, Class=root_hub, Driver=tegra-xusb/4p, 480M\n    |__ Port 002: Dev 004, If 0, Class=Video, Driver=uvcvideo, 480M\n    |__ Port 002: Dev 004, If 1, Class=Video, Driver=[none], 480M\n    |__ Port 002: Dev 004, If 2, Class=Video, Driver=uvcvideo, 480M\n    |__ Port 002: Dev 004, If 3, Class=Video, Driver=uvcvideo, 480M\n    |__ Port 002: Dev 004, If 4, Class=Video, Driver=uvcvideo, 480M\n    |__ Port 002: Dev 004, If 5, Class=Video, Driver=[none], 480M\n    |__ Port 002: Dev 004, If 6, Class=Human Interface Device, Driver=usbhid, 480M\n    |__ Port 003: Dev 002, If 0, Class=Wireless, Driver=rtk_btusb, 12M\n    |__ Port 003: Dev 002, If 1, Class=Wireless, Driver=rtk_btusb, 12M\n    |__ Port 004: Dev 003, If 0, Class=Hub, Driver=hub/4p, 480M\n/:  Bus 002.Port 001: Dev 001, Class=root_hub, Driver=tegra-xusb/4p, 10000M/x2\n    |__ Port 003: Dev 002, If 0, Class=Hub, Driver=hub/4p, 10000M\n",
+        "lidar": {
+          "status": "not_recorded",
+          "reason": "explicit camera-only mode"
+        },
+        "time_reference": {
+          "host": "CLOCK_REALTIME",
+          "camera_global_timescale": "Unix UTC",
+          "precision_note": "PTP status/offset and transport latency are not cross-sensor acquisition accuracy"
+        },
+        "camera": {
+          "name": "Orbbec Gemini 336L",
+          "serial": "CP82841000GE",
+          "firmware": "1.3.70",
+          "sdk": "2.1.2",
+          "clock": "CLOCK_REALTIME / Unix UTC microseconds",
+          "timestamp_reference": "SDK native; Gemini 330 default exposure-end; not corrected to exposure midpoint",
+          "frame_sync": true,
+          "frame_aggregate_mode": "ANY_SITUATION; retain unpaired frames",
+          "depth_registration": "native depth; alignment disabled",
+          "rgb": {
+            "width": 640,
+            "height": 480,
+            "fps": 15,
+            "format": "OBFormat.RGB"
+          },
+          "depth": {
+            "width": 640,
+            "height": 480,
+            "fps": 15,
+            "format": "OBFormat.Y16"
+          }
+        },
+        "recording_ended_ns": 1793353021377620527,
+        "writer": {
+          "saved": {
+            "rgb": 33,
+            "depth": 33
+          },
+          "queue_overflows": 0,
+          "high_water": 2,
+          "error": null,
+          "remaining": 0
+        },
+        "stop_reason": "low_disk: 4.00 GiB",
+        "synchronization_lost": false,
+        "sync_bad_intervals_ns": []
+      },
+      "quality": {
+        "schema_version": 1,
+        "dataset": "/home/zhaolab/Data/benchmark_data/20261030_173645_292636_test_low_disk_camera_only",
+        "mode": "camera_only",
+        "status": "needs_check",
+        "issues": [
+          "Recording did not finish normally"
+        ],
+        "streams": {
+          "rgb": {
+            "frames": 33,
+            "fps": 14.984324991278655,
+            "frame_id_gaps": 0,
+            "invalid_timestamps": 0,
+            "first_global_us": 1793353019168814,
+            "last_global_us": 1793353021304379,
+            "pixel_hash_verified": 33,
+            "file_errors": [],
+            "empty_png_files": 0,
+            "unindexed_file_count": 0,
+            "depth_scales_mm": [],
+            "sampled_nonzero_ratio": []
+          },
+          "depth": {
+            "frames": 33,
+            "fps": 14.984409190500072,
+            "frame_id_gaps": 0,
+            "invalid_timestamps": 0,
+            "first_global_us": 1793353019169011,
+            "last_global_us": 1793353021304564,
+            "pixel_hash_verified": 33,
+            "file_errors": [],
+            "empty_png_files": 0,
+            "unindexed_file_count": 0,
+            "depth_scales_mm": [
+              1.0
+            ],
+            "sampled_nonzero_ratio": [
+              0.48420572916666665,
+              0.4789583333333333,
+              0.48063802083333335,
+              0.483203125,
+              0.4801953125,
+              0.4816536458333333,
+              0.4813411458333333,
+              0.4806770833333333,
+              0.48328125,
+              0.48169270833333333,
+              0.4795052083333333,
+              0.48225260416666665,
+              0.4819791666666667,
+              0.4825,
+              0.4824088541666667,
+              0.4804557291666667,
+              0.48287760416666664,
+              0.482890625,
+              0.48278645833333333,
+              0.4828125,
+              0.48268229166666665,
+              0.4812239583333333,
+              0.4837890625,
+              0.4829817708333333,
+              0.48182291666666666,
+              0.48104166666666665,
+              0.48184895833333335,
+              0.48225260416666665,
+              0.48174479166666667,
+              0.4784375,
+              0.4822916666666667,
+              0.481015625,
+              0.4810286458333333
+            ]
+          }
+        },
+        "lidar": {
+          "packets": {},
+          "sequence_missing": 0,
+          "sequence_duplicates": 0,
+          "sequence_reorder_or_reset": 0,
+          "parse_errors": 0,
+          "snaplen_truncations": 0,
+          "incomplete_records": 0,
+          "first_receive_ns": null,
+          "last_receive_ns": null,
+          "first_lidar_utc_us": null,
+          "last_lidar_utc_us": null,
+          "first_lidar_raw_us": null,
+          "last_lidar_raw_us": null,
+          "raw_to_utc_subtract_seconds": 0,
+          "max_receive_gap_ms": 0.0,
+          "sampled_receive_minus_lidar_us": [],
+          "pcap_files": 0,
+          "kernel_drops": null,
+          "status": "not_recorded",
+          "read_error": null
+        },
+        "calibration_verified": true,
+        "storage_integrity": "verified",
+        "storage_issues": [],
+        "clock_synchronization": {
+          "status": "maintained",
+          "scope": "camera global mapping only; no lidar/PTP",
+          "samples": 3,
+          "log_error": null,
+          "bad_intervals_ns": []
+        },
+        "actual_cross_sensor_timing_accuracy": {
+          "status": "unknown",
+          "measured_error_us": null,
+          "explanation": "PTP lock, reported servo offset and receive-time differences do not measure acquisition alignment"
+        },
+        "joint_extrinsic_status": "uncalibrated",
+        "summary": "Result: needs_check | RGB 33 / Depth 33 | CAMERA ONLY; LiDAR not recorded\nClock status: maintained; actual cross-sensor accuracy: UNKNOWN\nRecording did not finish normally"
+      }
+    },
+    "*test_no_data_camera_only": {
+      "path": "/home/zhaolab/Data/benchmark_data/20261030_174148_965109_test_no_data_camera_only",
+      "manifest": {
+        "schema_version": 1,
+        "state": "failed",
+        "mode": "camera_only",
+        "required_sensors": [
+          "rgb",
+          "depth"
+        ],
+        "config": {
+          "data_root": "/home/zhaolab/Data/benchmark_data",
+          "interface": "enP2p1s0",
+          "phc": "/dev/ptp0",
+          "lidar_ip": "192.168.1.201",
+          "ptp_domain": 0,
+          "width": 640,
+          "height": 480,
+          "fps": 15,
+          "queue_size": 64,
+          "minimum_free_gib": 5,
+          "no_data_seconds": 5,
+          "ready_timeout_seconds": 60,
+          "camera_ready_seconds": 10,
+          "ptp_discovery_seconds": 10,
+          "pcap_rotate_mb": 1000,
+          "joint_extrinsic": null,
+          "test_fault_injection": "no_data"
+        },
+        "created_ns": 1793353308965490929,
+        "requested_duration_seconds": 12.0,
+        "cross_sensor_accuracy": "unknown; not measured",
+        "timezone": "Asia/Shanghai",
+        "recording_started_ns": 1793353322867068766,
+        "software": {
+          "python": "3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]",
+          "packages": {
+            "pyorbbecsdk2": "2.1.2",
+            "numpy": "2.2.6",
+            "Pillow": "11.3.0"
+          }
+        },
+        "host_ntp": "NTP=yes\nNTPSynchronized=yes",
+        "usb_topology": "/:  Bus 001.Port 001: Dev 001, Class=root_hub, Driver=tegra-xusb/4p, 480M\n    |__ Port 002: Dev 004, If 0, Class=Video, Driver=uvcvideo, 480M\n    |__ Port 002: Dev 004, If 1, Class=Video, Driver=[none], 480M\n    |__ Port 002: Dev 004, If 2, Class=Video, Driver=uvcvideo, 480M\n    |__ Port 002: Dev 004, If 3, Class=Video, Driver=uvcvideo, 480M\n    |__ Port 002: Dev 004, If 4, Class=Video, Driver=uvcvideo, 480M\n    |__ Port 002: Dev 004, If 5, Class=Video, Driver=[none], 480M\n    |__ Port 002: Dev 004, If 6, Class=Human Interface Device, Driver=usbhid, 480M\n    |__ Port 003: Dev 002, If 0, Class=Wireless, Driver=rtk_btusb, 12M\n    |__ Port 003: Dev 002, If 1, Class=Wireless, Driver=rtk_btusb, 12M\n    |__ Port 004: Dev 003, If 0, Class=Hub, Driver=hub/4p, 480M\n/:  Bus 002.Port 001: Dev 001, Class=root_hub, Driver=tegra-xusb/4p, 10000M/x2\n    |__ Port 003: Dev 002, If 0, Class=Hub, Driver=hub/4p, 10000M\n",
+        "lidar": {
+          "status": "not_recorded",
+          "reason": "explicit camera-only mode"
+        },
+        "time_reference": {
+          "host": "CLOCK_REALTIME",
+          "camera_global_timescale": "Unix UTC",
+          "precision_note": "PTP status/offset and transport latency are not cross-sensor acquisition accuracy"
+        },
+        "camera": {
+          "name": "Orbbec Gemini 336L",
+          "serial": "CP82841000GE",
+          "firmware": "1.3.70",
+          "sdk": "2.1.2",
+          "clock": "CLOCK_REALTIME / Unix UTC microseconds",
+          "timestamp_reference": "SDK native; Gemini 330 default exposure-end; not corrected to exposure midpoint",
+          "frame_sync": true,
+          "frame_aggregate_mode": "ANY_SITUATION; retain unpaired frames",
+          "depth_registration": "native depth; alignment disabled",
+          "rgb": {
+            "width": 640,
+            "height": 480,
+            "fps": 15,
+            "format": "OBFormat.RGB"
+          },
+          "depth": {
+            "width": 640,
+            "height": 480,
+            "fps": 15,
+            "format": "OBFormat.Y16"
+          }
+        },
+        "recording_ended_ns": 1793353330009797064,
+        "writer": {
+          "saved": {
+            "rgb": 30,
+            "depth": 30
+          },
+          "queue_overflows": 0,
+          "high_water": 3,
+          "error": null,
+          "remaining": 0
+        },
+        "stop_reason": "no_data: rgb",
+        "synchronization_lost": true,
+        "sync_bad_intervals_ns": [
+          [
+            1793353326000880200,
+            1793353330009797064
+          ]
+        ]
+      },
+      "quality": {
+        "schema_version": 1,
+        "dataset": "/home/zhaolab/Data/benchmark_data/20261030_174148_965109_test_no_data_camera_only",
+        "mode": "camera_only",
+        "status": "needs_check",
+        "issues": [
+          "Recording did not finish normally",
+          "Clock synchronization requires inspection"
+        ],
+        "streams": {
+          "rgb": {
+            "frames": 30,
+            "fps": 14.98526018803918,
+            "frame_id_gaps": 0,
+            "invalid_timestamps": 0,
+            "first_global_us": 1793353322861845,
+            "last_global_us": 1793353324797080,
+            "pixel_hash_verified": 30,
+            "file_errors": [],
+            "empty_png_files": 0,
+            "unindexed_file_count": 0,
+            "depth_scales_mm": [],
+            "sampled_nonzero_ratio": []
+          },
+          "depth": {
+            "frames": 30,
+            "fps": 14.985546698580714,
+            "frame_id_gaps": 0,
+            "invalid_timestamps": 0,
+            "first_global_us": 1793353322861979,
+            "last_global_us": 1793353324797177,
+            "pixel_hash_verified": 30,
+            "file_errors": [],
+            "empty_png_files": 0,
+            "unindexed_file_count": 0,
+            "depth_scales_mm": [
+              1.0
+            ],
+            "sampled_nonzero_ratio": [
+              0.48095052083333334,
+              0.48388020833333334,
+              0.4843359375,
+              0.482890625,
+              0.4818359375,
+              0.480390625,
+              0.4834765625,
+              0.4849088541666667,
+              0.47783854166666667,
+              0.4797005208333333,
+              0.48212239583333333,
+              0.4862109375,
+              0.4772265625,
+              0.48196614583333336,
+              0.48345052083333334,
+              0.48244791666666664,
+              0.481640625,
+              0.48342447916666664,
+              0.4820052083333333,
+              0.4817838541666667,
+              0.4829817708333333,
+              0.4821875,
+              0.47984375,
+              0.4838671875,
+              0.4819791666666667,
+              0.4844791666666667,
+              0.4839453125,
+              0.4795703125,
+              0.48092447916666664,
+              0.4826302083333333
+            ]
+          }
+        },
+        "lidar": {
+          "packets": {},
+          "sequence_missing": 0,
+          "sequence_duplicates": 0,
+          "sequence_reorder_or_reset": 0,
+          "parse_errors": 0,
+          "snaplen_truncations": 0,
+          "incomplete_records": 0,
+          "first_receive_ns": null,
+          "last_receive_ns": null,
+          "first_lidar_utc_us": null,
+          "last_lidar_utc_us": null,
+          "first_lidar_raw_us": null,
+          "last_lidar_raw_us": null,
+          "raw_to_utc_subtract_seconds": 0,
+          "max_receive_gap_ms": 0.0,
+          "sampled_receive_minus_lidar_us": [],
+          "pcap_files": 0,
+          "kernel_drops": null,
+          "status": "not_recorded",
+          "read_error": null
+        },
+        "calibration_verified": true,
+        "storage_integrity": "verified",
+        "storage_issues": [],
+        "clock_synchronization": {
+          "status": "needs_check",
+          "scope": "camera global mapping only; no lidar/PTP",
+          "samples": 8,
+          "log_error": null,
+          "bad_intervals_ns": [
+            [
+              1793353326000880200,
+              1793353330009797064
+            ]
+          ]
+        },
+        "actual_cross_sensor_timing_accuracy": {
+          "status": "unknown",
+          "measured_error_us": null,
+          "explanation": "PTP lock, reported servo offset and receive-time differences do not measure acquisition alignment"
+        },
+        "joint_extrinsic_status": "uncalibrated",
+        "summary": "Result: needs_check | RGB 30 / Depth 30 | CAMERA ONLY; LiDAR not recorded\nClock status: needs_check; actual cross-sensor accuracy: UNKNOWN\nRecording did not finish normally\nClock synchronization requires inspection"
+      }
+    },
+    "*test_sync_loss_camera_only": {
+      "path": "/home/zhaolab/Data/benchmark_data/20261030_173827_274488_test_sync_loss_camera_only",
+      "manifest": {
+        "schema_version": 1,
+        "state": "complete",
+        "mode": "camera_only",
+        "required_sensors": [
+          "rgb",
+          "depth"
+        ],
+        "config": {
+          "data_root": "/home/zhaolab/Data/benchmark_data",
+          "interface": "enP2p1s0",
+          "phc": "/dev/ptp0",
+          "lidar_ip": "192.168.1.201",
+          "ptp_domain": 0,
+          "width": 640,
+          "height": 480,
+          "fps": 15,
+          "queue_size": 64,
+          "minimum_free_gib": 5,
+          "no_data_seconds": 5,
+          "ready_timeout_seconds": 60,
+          "camera_ready_seconds": 10,
+          "ptp_discovery_seconds": 10,
+          "pcap_rotate_mb": 1000,
+          "joint_extrinsic": null,
+          "test_fault_injection": "sync_loss"
+        },
+        "created_ns": 1793353107274912205,
+        "requested_duration_seconds": 12.0,
+        "cross_sensor_accuracy": "unknown; not measured",
+        "timezone": "Asia/Shanghai",
+        "recording_started_ns": 1793353121054159140,
+        "software": {
+          "python": "3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]",
+          "packages": {
+            "pyorbbecsdk2": "2.1.2",
+            "numpy": "2.2.6",
+            "Pillow": "11.3.0"
+          }
+        },
+        "host_ntp": "NTP=yes\nNTPSynchronized=yes",
+        "usb_topology": "/:  Bus 001.Port 001: Dev 001, Class=root_hub, Driver=tegra-xusb/4p, 480M\n    |__ Port 002: Dev 004, If 0, Class=Video, Driver=uvcvideo, 480M\n    |__ Port 002: Dev 004, If 1, Class=Video, Driver=[none], 480M\n    |__ Port 002: Dev 004, If 2, Class=Video, Driver=uvcvideo, 480M\n    |__ Port 002: Dev 004, If 3, Class=Video, Driver=uvcvideo, 480M\n    |__ Port 002: Dev 004, If 4, Class=Video, Driver=uvcvideo, 480M\n    |__ Port 002: Dev 004, If 5, Class=Video, Driver=[none], 480M\n    |__ Port 002: Dev 004, If 6, Class=Human Interface Device, Driver=usbhid, 480M\n    |__ Port 003: Dev 002, If 0, Class=Wireless, Driver=rtk_btusb, 12M\n    |__ Port 003: Dev 002, If 1, Class=Wireless, Driver=rtk_btusb, 12M\n    |__ Port 004: Dev 003, If 0, Class=Hub, Driver=hub/4p, 480M\n/:  Bus 002.Port 001: Dev 001, Class=root_hub, Driver=tegra-xusb/4p, 10000M/x2\n    |__ Port 003: Dev 002, If 0, Class=Hub, Driver=hub/4p, 10000M\n",
+        "lidar": {
+          "status": "not_recorded",
+          "reason": "explicit camera-only mode"
+        },
+        "time_reference": {
+          "host": "CLOCK_REALTIME",
+          "camera_global_timescale": "Unix UTC",
+          "precision_note": "PTP status/offset and transport latency are not cross-sensor acquisition accuracy"
+        },
+        "camera": {
+          "name": "Orbbec Gemini 336L",
+          "serial": "CP82841000GE",
+          "firmware": "1.3.70",
+          "sdk": "2.1.2",
+          "clock": "CLOCK_REALTIME / Unix UTC microseconds",
+          "timestamp_reference": "SDK native; Gemini 330 default exposure-end; not corrected to exposure midpoint",
+          "frame_sync": true,
+          "frame_aggregate_mode": "ANY_SITUATION; retain unpaired frames",
+          "depth_registration": "native depth; alignment disabled",
+          "rgb": {
+            "width": 640,
+            "height": 480,
+            "fps": 15,
+            "format": "OBFormat.RGB"
+          },
+          "depth": {
+            "width": 640,
+            "height": 480,
+            "fps": 15,
+            "format": "OBFormat.Y16"
+          }
+        },
+        "camera_captured": {
+          "rgb": 188,
+          "depth": 188
+        },
+        "camera_device_gaps": {
+          "rgb": 0,
+          "depth": 0
+        },
+        "recording_ended_ns": 1793353133599295272,
+        "writer": {
+          "saved": {
+            "rgb": 188,
+            "depth": 188
+          },
+          "queue_overflows": 0,
+          "high_water": 2,
+          "error": null,
+          "remaining": 0
+        },
+        "stop_reason": "duration_completed",
+        "synchronization_lost": true,
+        "sync_bad_intervals_ns": [
+          [
+            1793353123188177332,
+            1793353126324253611
+          ]
+        ]
+      },
+      "quality": {
+        "schema_version": 1,
+        "dataset": "/home/zhaolab/Data/benchmark_data/20261030_173827_274488_test_sync_loss_camera_only",
+        "mode": "camera_only",
+        "status": "needs_check",
+        "issues": [
+          "rgb: invalid or nonmonotonic global timestamps",
+          "depth: invalid or nonmonotonic global timestamps",
+          "Clock synchronization requires inspection"
+        ],
+        "streams": {
+          "rgb": {
+            "frames": 188,
+            "fps": 14.983789462854384,
+            "frame_id_gaps": 0,
+            "invalid_timestamps": 30,
+            "first_global_us": 1793353121048936,
+            "last_global_us": 1793353133529090,
+            "pixel_hash_verified": 188,
+            "file_errors": [],
+            "empty_png_files": 0,
+            "unindexed_file_count": 0,
+            "depth_scales_mm": [],
+            "sampled_nonzero_ratio": []
+          },
+          "depth": {
+            "frames": 188,
+            "fps": 14.983813475079675,
+            "frame_id_gaps": 0,
+            "invalid_timestamps": 30,
+            "first_global_us": 1793353121049164,
+            "last_global_us": 1793353133529298,
+            "pixel_hash_verified": 188,
+            "file_errors": [],
+            "empty_png_files": 0,
+            "unindexed_file_count": 0,
+            "depth_scales_mm": [
+              1.0
+            ],
+            "sampled_nonzero_ratio": [
+              0.4816536458333333,
+              0.48127604166666665,
+              0.47997395833333334,
+              0.4822916666666667,
+              0.4787369791666667,
+              0.4830859375,
+              0.48302083333333334,
+              0.48075520833333335,
+              0.4830859375,
+              0.48018229166666665,
+              0.4815494791666667,
+              0.47946614583333336,
+              0.48505208333333333,
+              0.4825,
+              0.4801953125,
+              0.4796875,
+              0.48302083333333334,
+              0.47778645833333333,
+              0.48078125,
+              0.47901041666666666,
+              0.4816796875
+            ]
+          }
+        },
+        "lidar": {
+          "packets": {},
+          "sequence_missing": 0,
+          "sequence_duplicates": 0,
+          "sequence_reorder_or_reset": 0,
+          "parse_errors": 0,
+          "snaplen_truncations": 0,
+          "incomplete_records": 0,
+          "first_receive_ns": null,
+          "last_receive_ns": null,
+          "first_lidar_utc_us": null,
+          "last_lidar_utc_us": null,
+          "first_lidar_raw_us": null,
+          "last_lidar_raw_us": null,
+          "raw_to_utc_subtract_seconds": 0,
+          "max_receive_gap_ms": 0.0,
+          "sampled_receive_minus_lidar_us": [],
+          "pcap_files": 0,
+          "kernel_drops": null,
+          "status": "not_recorded",
+          "read_error": null
+        },
+        "calibration_verified": true,
+        "storage_integrity": "verified",
+        "storage_issues": [],
+        "clock_synchronization": {
+          "status": "needs_check",
+          "scope": "camera global mapping only; no lidar/PTP",
+          "samples": 13,
+          "log_error": null,
+          "bad_intervals_ns": [
+            [
+              1793353123188177332,
+              1793353126324253611
+            ]
+          ]
+        },
+        "actual_cross_sensor_timing_accuracy": {
+          "status": "unknown",
+          "measured_error_us": null,
+          "explanation": "PTP lock, reported servo offset and receive-time differences do not measure acquisition alignment"
+        },
+        "joint_extrinsic_status": "uncalibrated",
+        "summary": "Result: needs_check | RGB 188 / Depth 188 | CAMERA ONLY; LiDAR not recorded\nClock status: needs_check; actual cross-sensor accuracy: UNKNOWN\nrgb: invalid or nonmonotonic global timestamps\ndepth: invalid or nonmonotonic global timestamps\nClock synchronization requires inspection"
+      }
+    },
+    "*test_lidar_absent": {
+      "path": "/home/zhaolab/Data/benchmark_data/20261030_174259_822171_test_lidar_absent",
+      "manifest": {
+        "schema_version": 1,
+        "state": "failed",
+        "mode": "rgbd_lidar",
+        "required_sensors": [
+          "rgb",
+          "depth",
+          "lidar"
+        ],
+        "config": {
+          "data_root": "/home/zhaolab/Data/benchmark_data",
+          "interface": "enP2p1s0",
+          "phc": "/dev/ptp0",
+          "lidar_ip": "192.168.1.201",
+          "ptp_domain": 0,
+          "width": 640,
+          "height": 480,
+          "fps": 15,
+          "queue_size": 64,
+          "minimum_free_gib": 5,
+          "no_data_seconds": 5,
+          "ready_timeout_seconds": 60,
+          "camera_ready_seconds": 10,
+          "ptp_discovery_seconds": 10,
+          "pcap_rotate_mb": 1000,
+          "joint_extrinsic": null
+        },
+        "created_ns": 1793353379822705693,
+        "requested_duration_seconds": 1.0,
+        "cross_sensor_accuracy": "unknown; not measured",
+        "timezone": "Asia/Shanghai",
+        "recording_started_ns": null,
+        "software": {
+          "python": "3.12.3 (main, Aug 31 2026, 10:18:26) [GCC 13.3.0]",
+          "packages": {
+            "pyorbbecsdk2": "2.1.2",
+            "numpy": "2.2.6",
+            "Pillow": "11.3.0"
+          }
+        },
+        "network": [
+          {
+            "ifindex": 4,
+            "ifname": "enP2p1s0",
+            "flags": [
+              "NO-CARRIER",
+              "BROADCAST",
+              "MULTICAST",
+              "UP"
+            ],
+            "mtu": 1500,
+            "qdisc": "mq",
+            "operstate": "DOWN",
+            "group": "default",
+            "txqlen": 1000,
+            "link_type": "ether",
+            "address": "3c:6d:66:cb:16:1b",
+            "broadcast": "ff:ff:ff:ff:ff:ff",
+            "addr_info": []
+          }
+        ],
+        "host_ntp": "NTP=yes\nNTPSynchronized=yes",
+        "usb_topology": "/:  Bus 001.Port 001: Dev 001, Class=root_hub, Driver=tegra-xusb/4p, 480M\n    |__ Port 002: Dev 004, If 0, Class=Video, Driver=uvcvideo, 480M\n    |__ Port 002: Dev 004, If 1, Class=Video, Driver=[none], 480M\n    |__ Port 002: Dev 004, If 2, Class=Video, Driver=uvcvideo, 480M\n    |__ Port 002: Dev 004, If 3, Class=Video, Driver=uvcvideo, 480M\n    |__ Port 002: Dev 004, If 4, Class=Video, Driver=uvcvideo, 480M\n    |__ Port 002: Dev 004, If 5, Class=Video, Driver=[none], 480M\n    |__ Port 002: Dev 004, If 6, Class=Human Interface Device, Driver=usbhid, 480M\n    |__ Port 003: Dev 002, If 0, Class=Wireless, Driver=rtk_btusb, 12M\n    |__ Port 003: Dev 002, If 1, Class=Wireless, Driver=rtk_btusb, 12M\n    |__ Port 004: Dev 003, If 0, Class=Hub, Driver=hub/4p, 480M\n/:  Bus 002.Port 001: Dev 001, Class=root_hub, Driver=tegra-xusb/4p, 10000M/x2\n    |__ Port 003: Dev 002, If 0, Class=Hub, Driver=hub/4p, 10000M\n",
+        "recording_ended_ns": 1793353381446391333,
+        "stop_reason": "timed out",
+        "synchronization_lost": false,
+        "sync_bad_intervals_ns": []
+      },
+      "quality": {
+        "schema_version": 1,
+        "dataset": "/home/zhaolab/Data/benchmark_data/20261030_174259_822171_test_lidar_absent",
+        "mode": "rgbd_lidar",
+        "status": "needs_check",
+        "issues": [
+          "rgb: missing data / frame gaps / file verification error",
+          "depth: missing data / frame gaps / file verification error",
+          "LiDAR: packet gaps / parsing error / capture loss or unknown capture statistics",
+          "Recording did not finish normally",
+          "Calibration verification: [Errno 2] No such file or directory: '/home/zhaolab/Data/benchmark_data/20261030_174259_822171_test_lidar_absent/calibration/lidar_angles.raw'",
+          "Clock synchronization requires inspection"
+        ],
+        "streams": {
+          "rgb": {
+            "frames": 0,
+            "fps": null,
+            "frame_id_gaps": 0,
+            "invalid_timestamps": 0,
+            "first_global_us": null,
+            "last_global_us": null,
+            "pixel_hash_verified": 0,
+            "file_errors": [],
+            "empty_png_files": 0,
+            "unindexed_file_count": 0,
+            "depth_scales_mm": [],
+            "sampled_nonzero_ratio": []
+          },
+          "depth": {
+            "frames": 0,
+            "fps": null,
+            "frame_id_gaps": 0,
+            "invalid_timestamps": 0,
+            "first_global_us": null,
+            "last_global_us": null,
+            "pixel_hash_verified": 0,
+            "file_errors": [],
+            "empty_png_files": 0,
+            "unindexed_file_count": 0,
+            "depth_scales_mm": [],
+            "sampled_nonzero_ratio": []
+          }
+        },
+        "lidar": {
+          "packets": {},
+          "sequence_missing": 0,
+          "sequence_duplicates": 0,
+          "sequence_reorder_or_reset": 0,
+          "parse_errors": 0,
+          "snaplen_truncations": 0,
+          "incomplete_records": 0,
+          "first_receive_ns": null,
+          "last_receive_ns": null,
+          "first_lidar_utc_us": null,
+          "last_lidar_utc_us": null,
+          "first_lidar_raw_us": null,
+          "last_lidar_raw_us": null,
+          "raw_to_utc_subtract_seconds": 0,
+          "max_receive_gap_ms": 0.0,
+          "sampled_receive_minus_lidar_us": [],
+          "pcap_files": 0,
+          "kernel_drops": null,
+          "status": "recorded",
+          "read_error": null
+        },
+        "calibration_verified": false,
+        "storage_integrity": "needs_check",
+        "storage_issues": [
+          "rgb: missing data / frame gaps / file verification error",
+          "depth: missing data / frame gaps / file verification error",
+          "LiDAR: packet gaps / parsing error / capture loss or unknown capture statistics",
+          "Calibration verification: [Errno 2] No such file or directory: '/home/zhaolab/Data/benchmark_data/20261030_174259_822171_test_lidar_absent/calibration/lidar_angles.raw'"
+        ],
+        "clock_synchronization": {
+          "status": "needs_check",
+          "scope": "camera + lidar",
+          "samples": 0,
+          "log_error": null,
+          "bad_intervals_ns": []
+        },
+        "actual_cross_sensor_timing_accuracy": {
+          "status": "unknown",
+          "measured_error_us": null,
+          "explanation": "PTP lock, reported servo offset and receive-time differences do not measure acquisition alignment"
+        },
+        "joint_extrinsic_status": "missing",
+        "summary": "Result: needs_check | RGB 0 / Depth 0 | LiDAR 0 packets, missing=0, kernel_drop=None\nClock status: needs_check; actual cross-sensor accuracy: UNKNOWN\nrgb: missing data / frame gaps / file verification error\ndepth: missing data / frame gaps / file verification error\nLiDAR: packet gaps / parsing error / capture loss or unknown capture statistics\nRecording did not finish normally\nCalibration verification: [Errno 2] No such file or directory: '/home/zhaolab/Data/benchmark_data/20261030_174259_822171_test_lidar_absent/calibration/lidar_angles.raw'\nClock synchronization requires inspection"
+      }
+    }
+  },
+  "helper_pids": {
+    "tcpdump": [],
+    "ptp4l": [],
+    "phc2sys": []
+  },
+  "offline_rotation": {
+    "passed": true,
+    "type": "offline file rotation; no packets transmitted",
+    "source": "/home/zhaolab/Data/benchmark_data/20261030_164405_241220_stationary30s/diagnostics/warmup",
+    "rotated_files": 59,
+    "stats": {
+      "packets": {
+        "2368": 50274,
+        "2369": 224
+      },
+      "sequence_missing": 2,
+      "sequence_duplicates": 0,
+      "sequence_reorder_or_reset": 0,
+      "parse_errors": 0,
+      "snaplen_truncations": 0,
+      "incomplete_records": 0,
+      "first_receive_ns": 1793349871355459000,
+      "last_receive_ns": 1793349882563800000,
+      "first_lidar_utc_us": 1793349871355258,
+      "last_lidar_utc_us": 1793349882563582,
+      "first_lidar_raw_us": 1793349908355258,
+      "last_lidar_raw_us": 1793349919563582,
+      "raw_to_utc_subtract_seconds": 37,
+      "max_receive_gap_ms": 0.667,
+      "sampled_receive_minus_lidar_us": [
+        201,
+        192,
+        190,
+        193,
+        172,
+        150,
+        154,
+        167,
+        173,
+        169,
+        165,
+        176,
+        185,
+        163,
+        142,
+        131,
+        146,
+        149,
+        146,
+        146,
+        139,
+        145,
+        141,
+        135,
+        133,
+        139,
+        132,
+        111,
+        92,
+        68,
+        80,
+        76,
+        72,
+        68,
+        83,
+        84,
+        81,
+        80,
+        87,
+        109,
+        162,
+        212,
+        265,
+        281,
+        185,
+        53,
+        -28,
+        -15,
+        18,
+        107,
+        196
+      ],
+      "pcap_files": 59
+    },
+    "tcpdump_stderr": "reading from file /home/zhaolab/Data/benchmark_data/20261030_164405_241220_stationary30s/diagnostics/warmup/packets.pcap, link-type EN10MB (Ethernet), snapshot length 262144\n"
+  },
+  "camera_usb": "Bus 001 Device 004: ID 2bc5:0807 Orbbec 3D Technology International, Inc Orbbec Gemini 336L",
+  "source_sha256": {
+    "record.py": "772c845c15e114c2d2c45fdb82054654d120dc57ed8ddb594c05908541ff6b39",
+    "sync.py": "ebfda6bd1715a3a921b3e735cc36e9357d0c5d0482616a9263d041808d042439",
+    "test_camera_faults.py": "df97b6255907fcb0b2a024024a2a92548d418baa32fc759ec74a8060f4f70e29",
+    "camera.py": "a48711e925fa18779e975547d48bbfdab9c2047417316441f9b662ac31911409",
+    "ACCEPTANCE.md": "260f4316a144529298f16cd600cda1ba24629bd10369c8f737111ddaaac6be66",
+    "lidar.py": "aa65848726ba31e96eaeebb37a83943dda9d9fdaca2e8ae89bb8b719973aaa22",
+    "record.sh": "b95238c90c2bac4e740258c7f2076a8ff3906606c9d954c7357c3957a22db8c6",
+    "check_dataset.py": "48493bcf7bee5af0c1b5856f7fcb232b69206b3665e6cace34168da4361e7b3d",
+    "README.md": "71e139cd51e0a7d053e010df7706ea0f5826c70a87c16e4e3dbc49d928ebe5c2",
+    "privileged.py": "7fe5dc8262fe7505477aa2b81c77512338b4423f81bde4af2b330b11b1327d57",
+    "config.json": "2d8bfd4f8e276f42311aee2feb9a23a4e5e4fd88f6a47458f1644ebf26edb232",
+    "common.py": "a7778dcb527611d35118c3ca57b5fbc0bfc7dc047ef7d424b02f4320769fe7a7",
+    "requirements.txt": "707c9d9e0af67e676af56ee724dc6ec1ded39a4f43959691e0a8d629e8147040",
+    "test_recorder.py": "c9539fb4f7f97dc859d9a05a68018785c5a7048ca7c9a242126251c37b57437d",
+    "setup.sh": "606a00ce1d590c5da1bfc91dfec1eef966a7d7c09b3b731955f6c4ca1c742c63",
+    "requirements.lock.txt": "47e81d1ba6e1ba3e9ce92394d0127a1f66f42ba04e4aea0a2f07599f16649c95"
+  },
+  "pending": [
+    "live_lidar_ptp_30s",
+    "full_system_10m",
+    "live_lidar_faults_and_helper_cleanup",
+    "manual_walk",
+    "measured_cross_sensor_timing_accuracy"
+  ]
+}

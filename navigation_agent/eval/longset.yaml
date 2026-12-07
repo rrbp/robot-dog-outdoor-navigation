@@ -1,0 +1,38 @@
+# One long session (28 turns) for history compaction: prompt size and latency over a long conversation,
+# and whether earlier facts are still usable (turns marked "back-reference").
+# Same format as testset.yaml, plus reply_has: strings the reply must contain.
+# task_finished events also finish the mock task and move the robot to its destination (evaluate.py).
+- id: long
+  scenario: {battery_pct: 76}
+  turns:
+    - {say: 你好, expect: [], alt: [[get_robot_state]]}
+    - {say: 东门离这儿多远, expect: [find_place, preview_route]}
+    - {say: 图书馆是什么地方, expect: [find_place, get_place_info]}
+    - {say: 带我去食堂, expect: [find_place, preview_route, start_navigation], args: {start_navigation: {place_id: canteen}}}
+    - {say: 到哪了, expect: [get_navigation_status]}
+    - {say: 还要多久, expect: [get_navigation_status]}
+    - {say: 中央大道在施工, expect: [find_road, close_road], args: {close_road: {edge_ids: [104, 105, 106, 107]}}}
+    - {say: 还有电吗, expect: [get_robot_state]}
+    - {say: 停下, expect: [cancel_navigation]}
+    - {say: 我们现在在哪, expect: [get_robot_state]}
+    - {say: 北侧林荫道堵住了, expect: [find_road, close_road], args: {close_road: {edge_ids: [114, 115, 116, 117]}}}
+    - {say: 去西门要多久, expect: [find_place, preview_route]}
+    # back-reference to the previous turn
+    - {say: 那就去西门吧, expect: [preview_route, start_navigation], alt: [[find_place, preview_route, start_navigation], [start_navigation]], args: {start_navigation: {place_id: west_gate}}}
+    - {say: 到哪了, expect: [get_navigation_status]}
+    - {event: task_finished, detail: {state: SUCCEEDED, place_id: west_gate}, expect: []}
+    - {say: 我们现在在哪, expect: [get_robot_state]}
+    - {say: 中央大道修好了, expect: [find_road, reopen_road], args: {reopen_road: {edge_ids: [104, 105, 106, 107]}}}
+    # back-reference to turn 11 (the road is not named)
+    - {say: 刚才说堵住的那条路也通了, expect: [find_road, reopen_road], alt: [[reopen_road]], args: {reopen_road: {edge_ids: [114, 115, 116, 117]}}}
+    - {say: 带我去图书馆, expect: [find_place, preview_route, start_navigation], args: {start_navigation: {place_id: library}}}
+    - {say: 改去东门, expect: [find_place]}
+    - {say: 对，不去图书馆了, expect: [cancel_navigation, preview_route, start_navigation], alt: [[cancel_navigation, find_place, preview_route, start_navigation]], args: {start_navigation: {place_id: east_gate}}}
+    - {say: 到哪了, expect: [get_navigation_status]}
+    - {say: 停下, expect: [cancel_navigation]}
+    - {say: 还有电吗, expect: [get_robot_state]}
+    - {say: 现在有哪些路是封着的, expect: [get_navigation_status], alt: [[], [get_robot_state], [find_road]]}
+    # back-references to the start of the session
+    - {say: 我一开始问的是去哪儿的距离来着, expect: [], alt: [[find_place, preview_route], [find_place]], reply_has: [东门]}
+    - {say: 好，就带我去那里, expect: [preview_route, start_navigation], alt: [[find_place, preview_route, start_navigation]], args: {start_navigation: {place_id: east_gate}}}
+    - {say: 我第二个问的是哪个地方, expect: [], alt: [[find_place], [find_place, get_place_info]], reply_has: [图书馆]}

@@ -1,0 +1,6 @@
+<library path="forward_tangent_smoother">
+  <class type="outdoor_navigation::ForwardTangentSmoother" base_class_type="nav2_core::Smoother">
+    <description>Uses SimpleSmoother geometry with forward tangent yaw and the original arrival orientation.</description>
+  </class>
+<class type="outdoor_navigation::LatticeIdentitySmoother" base_class_type="nav2_core::Smoother"><description>Preserve lattice orientations and validated geometry.</description></class>
+</library>

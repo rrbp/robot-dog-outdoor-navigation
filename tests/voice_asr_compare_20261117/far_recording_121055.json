@@ -1,0 +1,133 @@
+{
+  "wavs": [
+    "/home/zhaolab/outdoor_navigation/runs/voice_asr_recordings/voice_20261117_121055_816203_UTC.wav"
+  ],
+  "models": [
+    {
+      "name": "current_small_zipformer_greedy",
+      "factory": "from_transducer",
+      "kwargs": {
+        "num_threads": 2,
+        "provider": "cpu",
+        "sample_rate": 16000,
+        "enable_endpoint_detection": true,
+        "rule1_min_trailing_silence": 2.4,
+        "rule2_min_trailing_silence": 1.2,
+        "rule3_min_utterance_length": 20.0,
+        "decoding_method": "greedy_search",
+        "tokens": "/home/zhaolab/outdoor_navigation/models/voice/sherpa-onnx-streaming-zipformer-small-bilingual-zh-en-2023-02-16/tokens.txt",
+        "encoder": "/home/zhaolab/outdoor_navigation/models/voice/sherpa-onnx-streaming-zipformer-small-bilingual-zh-en-2023-02-16/encoder-epoch-99-avg-1.int8.onnx",
+        "decoder": "/home/zhaolab/outdoor_navigation/models/voice/sherpa-onnx-streaming-zipformer-small-bilingual-zh-en-2023-02-16/decoder-epoch-99-avg-1.onnx",
+        "joiner": "/home/zhaolab/outdoor_navigation/models/voice/sherpa-onnx-streaming-zipformer-small-bilingual-zh-en-2023-02-16/joiner-epoch-99-avg-1.int8.onnx"
+      }
+    },
+    {
+      "name": "current_small_zipformer_beam4",
+      "factory": "from_transducer",
+      "kwargs": {
+        "num_threads": 2,
+        "provider": "cpu",
+        "sample_rate": 16000,
+        "enable_endpoint_detection": true,
+        "rule1_min_trailing_silence": 2.4,
+        "rule2_min_trailing_silence": 1.2,
+        "rule3_min_utterance_length": 20.0,
+        "decoding_method": "modified_beam_search",
+        "tokens": "/home/zhaolab/outdoor_navigation/models/voice/sherpa-onnx-streaming-zipformer-small-bilingual-zh-en-2023-02-16/tokens.txt",
+        "encoder": "/home/zhaolab/outdoor_navigation/models/voice/sherpa-onnx-streaming-zipformer-small-bilingual-zh-en-2023-02-16/encoder-epoch-99-avg-1.int8.onnx",
+        "decoder": "/home/zhaolab/outdoor_navigation/models/voice/sherpa-onnx-streaming-zipformer-small-bilingual-zh-en-2023-02-16/decoder-epoch-99-avg-1.onnx",
+        "joiner": "/home/zhaolab/outdoor_navigation/models/voice/sherpa-onnx-streaming-zipformer-small-bilingual-zh-en-2023-02-16/joiner-epoch-99-avg-1.int8.onnx",
+        "max_active_paths": 4
+      }
+    },
+    {
+      "name": "zipformer_zh_2025_int8_greedy",
+      "factory": "from_transducer",
+      "kwargs": {
+        "num_threads": 2,
+        "provider": "cpu",
+        "sample_rate": 16000,
+        "enable_endpoint_detection": true,
+        "rule1_min_trailing_silence": 2.4,
+        "rule2_min_trailing_silence": 1.2,
+        "rule3_min_utterance_length": 20.0,
+        "decoding_method": "greedy_search",
+        "tokens": "/home/zhaolab/outdoor_navigation/models/voice/asr_compare/sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30/tokens.txt",
+        "encoder": "/home/zhaolab/outdoor_navigation/models/voice/asr_compare/sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30/encoder.int8.onnx",
+        "decoder": "/home/zhaolab/outdoor_navigation/models/voice/asr_compare/sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30/decoder.onnx",
+        "joiner": "/home/zhaolab/outdoor_navigation/models/voice/asr_compare/sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30/joiner.int8.onnx",
+        "model_type": "zipformer2"
+      }
+    },
+    {
+      "name": "zipformer_zh_2025_int8_beam4",
+      "factory": "from_transducer",
+      "kwargs": {
+        "num_threads": 2,
+        "provider": "cpu",
+        "sample_rate": 16000,
+        "enable_endpoint_detection": true,
+        "rule1_min_trailing_silence": 2.4,
+        "rule2_min_trailing_silence": 1.2,
+        "rule3_min_utterance_length": 20.0,
+        "decoding_method": "modified_beam_search",
+        "tokens": "/home/zhaolab/outdoor_navigation/models/voice/asr_compare/sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30/tokens.txt",
+        "encoder": "/home/zhaolab/outdoor_navigation/models/voice/asr_compare/sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30/encoder.int8.onnx",
+        "decoder": "/home/zhaolab/outdoor_navigation/models/voice/asr_compare/sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30/decoder.onnx",
+        "joiner": "/home/zhaolab/outdoor_navigation/models/voice/asr_compare/sherpa-onnx-streaming-zipformer-zh-int8-2025-06-30/joiner.int8.onnx",
+        "model_type": "zipformer2",
+        "max_active_paths": 4
+      }
+    },
+    {
+      "name": "paraformer_streaming_int8",
+      "factory": "from_paraformer",
+      "kwargs": {
+        "num_threads": 2,
+        "provider": "cpu",
+        "sample_rate": 16000,
+        "enable_endpoint_detection": true,
+        "rule1_min_trailing_silence": 2.4,
+        "rule2_min_trailing_silence": 1.2,
+        "rule3_min_utterance_length": 20.0,
+        "decoding_method": "greedy_search",
+        "tokens": "/home/zhaolab/outdoor_navigation/models/voice/asr_compare/sherpa-onnx-streaming-paraformer-bilingual-zh-en/tokens.txt",
+        "encoder": "/home/zhaolab/outdoor_navigation/models/voice/asr_compare/sherpa-onnx-streaming-paraformer-bilingual-zh-en/encoder.int8.onnx",
+        "decoder": "/home/zhaolab/outdoor_navigation/models/voice/asr_compare/sherpa-onnx-streaming-paraformer-bilingual-zh-en/decoder.int8.onnx"
+      }
+    },
+    {
+      "name": "paraformer_streaming_fp32",
+      "factory": "from_paraformer",
+      "kwargs": {
+        "num_threads": 2,
+        "provider": "cpu",
+        "sample_rate": 16000,
+        "enable_endpoint_detection": true,
+        "rule1_min_trailing_silence": 2.4,
+        "rule2_min_trailing_silence": 1.2,
+        "rule3_min_utterance_length": 20.0,
+        "decoding_method": "greedy_search",
+        "tokens": "/home/zhaolab/outdoor_navigation/models/voice/asr_compare/sherpa-onnx-streaming-paraformer-bilingual-zh-en/tokens.txt",
+        "encoder": "/home/zhaolab/outdoor_navigation/models/voice/asr_compare/sherpa-onnx-streaming-paraformer-bilingual-zh-en/encoder.onnx",
+        "decoder": "/home/zhaolab/outdoor_navigation/models/voice/asr_compare/sherpa-onnx-streaming-paraformer-bilingual-zh-en/decoder.onnx"
+      }
+    },
+    {
+      "name": "zipformer_ctc_zh_2025_int8",
+      "factory": "from_zipformer2_ctc",
+      "kwargs": {
+        "num_threads": 2,
+        "provider": "cpu",
+        "sample_rate": 16000,
+        "enable_endpoint_detection": true,
+        "rule1_min_trailing_silence": 2.4,
+        "rule2_min_trailing_silence": 1.2,
+        "rule3_min_utterance_length": 20.0,
+        "decoding_method": "greedy_search",
+        "tokens": "/home/zhaolab/outdoor_navigation/models/voice/asr_compare/sherpa-onnx-streaming-zipformer-ctc-zh-int8-2025-06-30/tokens.txt",
+        "model": "/home/zhaolab/outdoor_navigation/models/voice/asr_compare/sherpa-onnx-streaming-zipformer-ctc-zh-int8-2025-06-30/model.int8.onnx"
+      }
+    }
+  ]
+}

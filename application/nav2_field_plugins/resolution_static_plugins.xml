@@ -1,0 +1,5 @@
+<library path="resolution_static_layer">
+  <class type="outdoor_navigation::ResolutionStaticLayer" base_class_type="nav2_costmap_2d::Layer">
+    <description>Retain configured live-obstacle resolution while preserving saved-map occupancy.</description>
+  </class>
+</library>

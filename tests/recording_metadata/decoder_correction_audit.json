@@ -1,0 +1,51 @@
+{
+  "audit_date_user_timezone": "2026-11-03",
+  "decoder": {
+    "repository": "https://github.com/HesaiTechnology/HesaiLidar_SDK_2.0",
+    "commit": "fbcd94a1efb7af0133f9512e14afdde85e5bc06b",
+    "reported_version": "V2.0.12",
+    "detected_model": "JT128",
+    "entry": "third_party/hesai_sdk/tool/outdoor_decode.cc",
+    "scope_of_changes": "Offline entry and first-packet/final-partial-scan retention; official angle/firetime/optical calculation retained."
+  },
+  "angle": {
+    "server_file": "/home/zhaolab/Data/benchmark_data/20261102_195714_927669_outdoor_walk01/calibration/lidar_angles.csv",
+    "source": "Recorded PTC command 5 response from the installed JT128; inventory read with command 7 in the same capture metadata.",
+    "device_serial": "JT3CC7539838C65F",
+    "channels": 128,
+    "raw_sha256": "82c383315fecc1ef51d58a95143398ecfd4ce8e5cd8bc444ed85b680e683fb8e",
+    "raw_matches_recording_manifest": true,
+    "csv_sha256": "ac4c88a06f6a7c7acb8f50d36445a8ab0a4e00c715dc5e7d455f531cbf198ad3"
+  },
+  "firetime": {
+    "server_file": "/home/zhaolab/outdoor_navigation/third_party/hesai_sdk/correction/firetime_correction/JT128_Firetime Correction File.csv",
+    "source": "JT128 model-specific table supplied in the pinned official SDK; not an individually retrieved angle calibration.",
+    "sha256": "ffaa1d2c6bd2f6f2cfaf2011020a4db755b83fa7344ac28951246e4efbf8ce5d",
+    "unchanged_from_official_import": true,
+    "units_in_file": "microseconds",
+    "sdk_initialization": "FrameDecodeParam::Init sets firetimes_flag=true. UDP1.4 JT128 path loads this table and applies firing offsets."
+  },
+  "runtime_evidence": {
+    "log": "logs/decode_full_v2.log",
+    "angle_loader": "Parser correction file success!",
+    "firetime_loader": "Open firetime file success!",
+    "optical_correction_enabled": true,
+    "point_time": "LidarPointXYZICRTT.timeSecond/timeNanosecond include block and per-laser offsets; recording-specific TAI minus 37 seconds produces UTC.",
+    "diagnostic_print_note": "The old v2 log angle_loaded/firetime_loaded fields printed pointer addresses, so those two fields are not used as boolean evidence. Loader messages and the actual initialization/calculation path are the evidence.",
+    "latest_diagnostic_verification": {
+      "log": "logs/decoder_correction_verification.log",
+      "log_sha256": "7fb58a3705747c119ab4db669a9f1616b3eae2477273079da5dce2b360219376",
+      "reported_line": "lidar_type=JT128 angle_loaded=1 firetime_loaded=1 optical_correction=1",
+      "angle_loaded": true,
+      "firetime_loaded": true,
+      "optical_correction_enabled": true,
+      "loader_messages": [
+        "Parser correction file success!",
+        "Open firetime file success!"
+      ],
+      "note": "Readback of the already completed short saved-PCAP decode with corrected boolean dereferences; no rerun during Git finalization."
+    }
+  },
+  "limits": "This verifies decoder and correction-file provenance/configuration. It does not establish camera/IMU time synchronization, physical mounting extrinsics or absolute ranging accuracy. No live sensor query was performed for this audit.",
+  "historical_logs_status": "The log paths record historical provenance; those process logs and duplicate decoder probe outputs were removed by tests/cleanup_manifest.json. Reported lines, source/file SHA256 values and recorded parameters remain unchanged."
+}

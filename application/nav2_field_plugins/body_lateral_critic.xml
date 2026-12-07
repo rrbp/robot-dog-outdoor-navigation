@@ -1,0 +1,7 @@
+<library path="body_lateral_cost_critic">
+  <class name="mppi::critics::BodyLateralCostCritic"
+         type="mppi::critics::BodyLateralCostCritic"
+         base_class_type="mppi::critics::CriticFunction">
+    <description>Penalizes body-frame lateral strafing velocity (vy) so MPPI prefers turning + forward driving over crabbing.</description>
+  </class>
+</library>

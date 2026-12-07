@@ -1,0 +1,43 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+Visualization Manager:
+  Class: ''
+  Global Options:
+    Background Color: 16; 25; 30
+    Fixed Frame: odom
+    Frame Rate: 15
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Reference grid 1m
+      Enabled: true
+      Cell Size: 1
+      Plane Cell Count: 30
+    - Class: grid_map_rviz_plugin/GridMap
+      Name: Saved local height and classes - select Color Layer
+      Enabled: true
+      Topic:
+        Value: /saved_map/local
+        Reliability Policy: Reliable
+        Durability Policy: Transient Local
+        Depth: 1
+      Grid Map Topic: /saved_map/local
+      Height Transformer: Layer
+      Height Layer: elevation
+      Color Transformer: Layer
+      Color Layer: elevation
+      Alpha: 1
+  Tools:
+    - Class: rviz_default_plugins/Interact
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/Select
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 22
+      Pitch: 1.0
+      Yaw: 0.3
+      Target Frame: odom
+Window Geometry:
+  Width: 1440
+  Height: 900

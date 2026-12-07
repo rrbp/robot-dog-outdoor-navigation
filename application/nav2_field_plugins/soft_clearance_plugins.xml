@@ -1,0 +1,5 @@
+<library path="soft_clearance_layer">
+  <class type="outdoor_navigation::SoftClearanceLayer" base_class_type="nav2_costmap_2d::Layer">
+    <description>Soft obstacle clearance preference for global route selection.</description>
+  </class>
+</library>

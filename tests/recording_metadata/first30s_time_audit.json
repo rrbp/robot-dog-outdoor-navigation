@@ -1,0 +1,15 @@
+{
+  "lidar_frames": 298,
+  "imu_samples": 6000,
+  "lidar_first_start_ns": 1793620672092818200,
+  "lidar_last_end_ns": 1793620701988961820,
+  "lidar_max_start_gap_ns": 100468000,
+  "lidar_min_start_gap_ns": 100199000,
+  "lidar_max_duration_ns": 100460620,
+  "imu_first_ns": 1793620672000006774,
+  "imu_last_ns": 1793620701995244277,
+  "imu_max_gap_ns": 8000770,
+  "imu_min_gap_ns": 2000280,
+  "scans_outside_imu_time_support": 0,
+  "bag_record_stamp_rule": "record timestamp exactly equals message header; LiDAR header minimum firing UTC, IMU mapped_utc_ns; chronological by header start, IMU samples through scan end arrive later in playback"
+}

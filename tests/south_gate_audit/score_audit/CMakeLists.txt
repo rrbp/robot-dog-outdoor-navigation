@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.16)
+project(mppi_score_audit)
+find_package(ament_cmake REQUIRED)
+find_package(nav2_mppi_controller REQUIRED)
+add_library(mppi_score_audit SHARED audit.cpp)
+target_compile_features(mppi_score_audit PRIVATE cxx_std_17)
+ament_target_dependencies(mppi_score_audit nav2_mppi_controller)

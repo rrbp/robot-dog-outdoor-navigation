@@ -1,0 +1,10 @@
+av==12.3.0
+evdev==2.0.0
+numpy==2.2.6
+opencv-python==5.0.0.93
+Pillow==11.3.0
+pygame==2.6.1
+pynput==1.8.2
+pyorbbecsdk2==2.1.2
+python-xlib==0.33
+six==1.17.0

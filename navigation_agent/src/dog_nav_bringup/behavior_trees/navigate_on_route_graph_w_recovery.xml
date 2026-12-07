@@ -1,0 +1,107 @@
+<!--
+  Project copy of Nav2's navigate_on_route_graph_w_recovery.xml.
+  Source: ros-navigation/navigation2, branch "kilted", nav2_bt_navigator/behavior_trees/
+  (not shipped in Jazzy 1.3.13). Changes for Jazzy 1.3.13, see navigation_agent/DECISIONS.md:
+    1. Removed every error_msg="..." port: Jazzy BT nodes do not declare it.
+    2. Removed error_code_id from Wait: Jazzy's Wait does not declare it.
+    3. Inner ComputeRoute recovery: WouldARouteRecoveryHelp does not exist in Jazzy, so the
+       global costmap is cleared once on any route/first-last-mile failure before retrying.
+    4. First/last mile restructured so that "already near" is SUCCESS (upstream returned FAILURE
+       and aborted every goal placed exactly on a route node). Found in simulation 2026-11-05.
+    5. The "path still valid, skip re-routing" check also requires the path to end at the current goal.
+       The blackboard keeps {path} from the previous goal; after one failed ComputeRoute the old path
+       (ending at the robot's position) was followed and the new goal reported SUCCEEDED at once.
+       Found in simulation 2026-11-05.
+  Everything else (flow, retries, recovery actions, names) is unchanged.
+
+  Original description: uses the route server to route the robot through a space and sends the
+  dense path to a controller; recomputes only when the path becomes invalid or the goal is updated;
+  does first and last mile navigation to the start and end node of the route.
+-->
+
+<root BTCPP_format="4" main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <RecoveryNode number_of_retries="6" name="NavigateRecovery">
+      <PipelineSequence name="NavigateWithReplanning">
+        <ControllerSelector selected_controller="{selected_controller}" default_controller="FollowPath" topic_name="controller_selector"/>
+        <PlannerSelector selected_planner="{selected_planner}" default_planner="GridBased" topic_name="planner_selector"/>
+        <RecoveryNode number_of_retries="1" name="ComputeRoute">
+          <RateController hz="0.5" name="ComputeRouteRateController">
+              <Fallback>
+                <!-- Compute a new route if a new goal is found or the path is no longer valid -->
+                <ReactiveSequence>
+                  <Inverter>
+                    <GlobalUpdatedGoal/>
+                  </Inverter>
+                  <IsPathValid path="{path}"/>
+                  <!-- Changed (5): {path} survives from the previous goal on the blackboard; only reuse it
+                       if it really ends at the current goal. -->
+                  <GetPoseFromPath path="{path}" index="-1" pose="{path_end_pose}"/>
+                  <ArePosesNear ref_pose="{goal}" target_pose="{path_end_pose}" tolerance="0.5"/>
+                </ReactiveSequence>
+                <Sequence name="ComputeAndSmoothRoute">
+                  <ComputeRoute goal="{goal}" path="{route_path}" route="{route}" use_poses="true" error_code_id="{compute_route_error_code}"/>
+
+                  <!-- Changed (4): first/last mile. Upstream used ReactiveSequence + Inverter(ArePosesNear),
+                       which returns FAILURE (aborting the goal) whenever the poses ARE near, e.g. a goal
+                       placed exactly on a route node. Here "near" succeeds and skips the extra planning. -->
+                  <!-- First mile: connect robot to route start if far -->
+                  <Sequence name="FirstMile">
+                    <GetCurrentPose current_pose="{current_pose}"/>
+                    <GetPoseFromPath path="{route_path}" index="0" pose="{route_start_pose}"/>
+                    <Fallback>
+                      <ArePosesNear ref_pose="{current_pose}" target_pose="{route_start_pose}" tolerance="0.3"/>
+                      <Sequence>
+                        <ComputePathToPose goal="{route_start_pose}" path="{first_mile_path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
+                        <ConcatenatePaths input_path1="{first_mile_path}" input_path2="{route_path}" output_path="{route_path}"/>
+                      </Sequence>
+                    </Fallback>
+                  </Sequence>
+
+                  <!-- Last mile: connect route end to goal if far -->
+                  <Sequence name="LastMile">
+                    <GetPoseFromPath path="{route_path}" index="-1" pose="{route_end_pose}"/>
+                    <Fallback>
+                      <ArePosesNear ref_pose="{goal}" target_pose="{route_end_pose}" tolerance="0.1"/>
+                      <Sequence>
+                        <ComputePathToPose start="{route_end_pose}" goal="{goal}" path="{last_mile_path}" planner_id="{selected_planner}" error_code_id="{compute_path_error_code}"/>
+                        <ConcatenatePaths input_path1="{route_path}" input_path2="{last_mile_path}" output_path="{route_path}"/>
+                      </Sequence>
+                    </Fallback>
+                  </Sequence>
+
+                  <SmoothPath unsmoothed_path="{route_path}" smoothed_path="{path}" smoother_id="route_smoother" error_code_id="{smoother_error_code}"/>
+                </Sequence>
+              </Fallback>
+            </RateController>
+          <!-- Changed (3): no WouldARouteRecoveryHelp in Jazzy -->
+          <ClearEntireCostmap name="ClearGlobalCostmap-Context" service_name="global_costmap/clear_entirely_global_costmap"/>
+        </RecoveryNode>
+        <RecoveryNode number_of_retries="1" name="FollowPath">
+          <FollowPath path="{path}" controller_id="{selected_controller}" error_code_id="{follow_path_error_code}"/>
+          <Sequence>
+            <WouldAControllerRecoveryHelp error_code="{follow_path_error_code}"/>
+            <ClearEntireCostmap name="ClearLocalCostmap-Context" service_name="local_costmap/clear_entirely_local_costmap"/>
+          </Sequence>
+        </RecoveryNode>
+      </PipelineSequence>
+      <Sequence>
+        <Fallback>
+          <WouldAControllerRecoveryHelp error_code="{follow_path_error_code}"/>
+          <WouldAPlannerRecoveryHelp error_code="{compute_route_error_code}"/>
+        </Fallback>
+        <ReactiveFallback name="RecoveryFallback">
+          <GoalUpdated/>
+          <RoundRobin name="RecoveryActions">
+            <Sequence name="ClearingActions">
+              <ClearEntireCostmap name="ClearLocalCostmap-Subtree" service_name="local_costmap/clear_entirely_local_costmap"/>
+              <ClearEntireCostmap name="ClearGlobalCostmap-Subtree" service_name="global_costmap/clear_entirely_global_costmap"/>
+            </Sequence>
+            <Wait wait_duration="5.0"/>
+            <BackUp backup_dist="0.30" backup_speed="0.15" error_code_id="{backup_error_code}"/>
+          </RoundRobin>
+        </ReactiveFallback>
+      </Sequence>
+    </RecoveryNode>
+  </BehaviorTree>
+</root>

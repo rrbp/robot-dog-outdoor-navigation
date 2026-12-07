@@ -1,0 +1,37 @@
+{
+  "repository": "nvidia/segformer-b0-finetuned-cityscapes-1024-1024",
+  "revision": "21b3847fae21ddee674abd31129307b6a1235bd9",
+  "license": "other",
+  "files": [
+    {
+      "name": "config.json",
+      "bytes": 1680,
+      "sha256": "649ba4afbaa11ee730b14ad5e31bd50f2e2d5be661a291e31a91512510dba8d9",
+      "url": "https://hf-mirror.com/nvidia/segformer-b0-finetuned-cityscapes-1024-1024/resolve/21b3847fae21ddee674abd31129307b6a1235bd9/config.json"
+    },
+    {
+      "name": "preprocessor_config.json",
+      "bytes": 272,
+      "sha256": "d96ab2cb112985c19d5ea32f1d1f2369104fc78b1379f5ce26e33ca8646202a7",
+      "url": "https://hf-mirror.com/nvidia/segformer-b0-finetuned-cityscapes-1024-1024/resolve/21b3847fae21ddee674abd31129307b6a1235bd9/preprocessor_config.json"
+    },
+    {
+      "name": "README.md",
+      "bytes": 3136,
+      "sha256": "18368aca55f8673835edd57521a353b31365f576a145c6b040bd24753dff8cf6",
+      "url": "https://hf-mirror.com/nvidia/segformer-b0-finetuned-cityscapes-1024-1024/resolve/21b3847fae21ddee674abd31129307b6a1235bd9/README.md"
+    },
+    {
+      "name": "pytorch_model.bin",
+      "bytes": 14957601,
+      "sha256": "027ed78d8ff9c535df5a66361c92b9673cca3cb923cbeb8c5802385b6b93194c",
+      "url": "https://hf-mirror.com/nvidia/segformer-b0-finetuned-cityscapes-1024-1024/resolve/21b3847fae21ddee674abd31129307b6a1235bd9/pytorch_model.bin"
+    },
+    {
+      "name": "LICENSE.NVIDIA",
+      "bytes": 4065,
+      "sha256": "f549820c06519e3105e5174a2fd7285224ffd2268a7f879a843b1a255fd04a61",
+      "url": "https://raw.githubusercontent.com/NVlabs/SegFormer/65fa8cfa9b52b6ee7e8897a98705abf8570f9e32/LICENSE"
+    }
+  ]
+}

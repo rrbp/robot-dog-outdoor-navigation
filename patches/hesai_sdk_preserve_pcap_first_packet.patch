@@ -1,0 +1,38 @@
+diff --git a/libhesai/Lidar/lidar.h b/libhesai/Lidar/lidar.h
+index 7703c7f..b7e44f7 100644
+--- a/libhesai/Lidar/lidar.h
++++ b/libhesai/Lidar/lidar.h
+@@ -351,6 +351,12 @@ public:
+         break;
+       }
+       init_finish_[PointCloudParse] = true;
++      // PCAP initialization consumed a packet to select the parser, without
++      // decoding it. Return that real packet first when normal playback starts.
++      if (param.input_param.source_type == DATA_FROM_PCAP) {
++        initialized_packet_ = udp_packet;
++        return_initialized_packet_ = true;
++      }
+       init_running = false;
+       LogInfo("finish 2: The angle calibration file is finished loading");
+       /********************************************************************************/
+@@ -396,6 +402,11 @@ public:
+ 
+   // get one packet from origin_packets_buffer_, 
+   int GetOnePacket(UdpPacket &packet) {
++    if (return_initialized_packet_) {
++      packet = initialized_packet_;
++      return_initialized_packet_ = false;
++      return 0;
++    }
+     if (origin_packets_buffer_.try_pop_front(packet))  return 0;
+     else  return -1;
+   }
+@@ -734,6 +745,8 @@ public:
+   LidarDecodedFrame<T_Point> frame_;
+   u8Array_t correction_string_;
+   BlockingRing<UdpPacket, kPacketBufferSize> origin_packets_buffer_;
++  UdpPacket initialized_packet_;
++  bool return_initialized_packet_ = false;
+ private:
+   bool init_finish_[TotalStatus];           // 0: 基本初始化完成， 1：ptc初始化完成， 2：角度校准文件加载完成， 3：全部初始化完成
+   std::shared_ptr<UdpParser<T_Point>> udp_parser_;

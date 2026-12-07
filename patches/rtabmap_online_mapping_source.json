@@ -1,0 +1,42 @@
+{
+  "upstream": "https://github.com/introlab/rtabmap_ros",
+  "commit": "4c6e81caf952528e4701e800e4299dcfcce19fd3",
+  "version": "0.23.13-jazzy",
+  "scope": "six official files required to build rtabmap_slam; tests disabled; installed native RTAB core unchanged",
+  "baseline_sha256_lf": {
+    "CMakeLists.txt": "b0ab3f22a8c97a0bbdc0bc95eebdacb5a9c360c3ffffff4b9140e002cc3a60b1",
+    "package.xml": "ba8ca2c421b5aeb228d04a96c988ad8ac1eb18c136b30b21cdc722bde08d59ab",
+    "include/rtabmap_slam/CoreWrapper.h": "e5f4156f986ac48ebfcd329047188837fd28abe69c60381bcb83cc6ab0ceb146",
+    "src/CoreWrapper.cpp": "fdb1c6a30995878b078485fcff28e301fd80a02c49f5b932bc0245ca3c137fe8",
+    "src/CoreNode.cpp": "c39996d6bd018251eb236c4119c128cfebff564834f3d0f53586ec87a6aa456d",
+    "include/rtabmap_slam/visibility.h": "462124f25a11c5621b711afb40812ff61413648a5154d9eb6d95961d7b4035b0"
+  },
+  "patch": "patches/rtabmap_online_mapping.patch",
+  "implementation": [
+    "application/native_nav/online_navigation_map.hpp",
+    "application/native_nav/online_navigation_map.cpp",
+    "application/native_nav/opencv_rtabmap.cmake"
+  ],
+  "installation": "install/online_mapping",
+  "web_scope": "mapping only; saved-map localization and field navigation retain their existing environment",
+  "board_build": "OpenCV 4.6 imported library binding is project-local; existing system headers remain 4.8, as in native offline exporter. The online wrapper uses Ubuntu OctoMap 1.9.7 libraries and headers to match the installed RTAB core. No system dependency installation or edits.",
+  "octomap_abi": {
+    "build_entry": "application/scripts/build_online_mapping.sh",
+    "config_dir": "/usr/share/octomap",
+    "include_shim": "build/online_mapping/rtabmap_slam/octomap_1_9_include/octomap",
+    "patch_order": "Apply rtabmap_online_mapping.patch to the pinned wrapper; online_mapping_cache.patch updates application/native_nav separately.",
+    "verification": "tests/output/rtab_shutdown_audit/repair_validation/dependency_and_exit.json"
+  },
+  "online_cache_fix": {
+    "date": "2026-11-12",
+    "classification_basis": "raw_signature_odometry_pose",
+    "source_sha256": "b457018b9bb12ab799fc37118d90fde6ee95cef373134024d4c009a7f219bf88",
+    "patch": "patches/online_mapping_cache.patch",
+    "patch_sha256": "a7039c13e4c6737a4fd885ced0d44a7cd2db2a24ea28c0e5958a3e3c4aa8bde1",
+    "build_exit_code": 0,
+    "build_wall_seconds": 15.673,
+    "plugin_sha256": "ea4a71f8900d1c4019b8edffb695b49bfdf237fa4b0240b6e48a248cfbce81ad",
+    "runtime_tests_run": false,
+    "audit": "logs/online_mapping_cache_fix.json"
+  }
+}

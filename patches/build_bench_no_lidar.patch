@@ -1,0 +1,172 @@
+--- a/record.py
++++ b/record.py
+@@ -100,12 +100,15 @@
+     parser.add_argument('--config',default=str(ROOT/'config.json'))
+     parser.add_argument('--duration',type=float,help='Optional automatic stop, seconds after ready')
+     parser.add_argument('--camera-only',action='store_true',help='Explicit RGB-D-only test; no lidar or PTP, dataset marked camera_only')
++    parser.add_argument('--no-lidar',action='store_true',help='Record without lidar or PTP; keep body IMU unless disabled')
+     parser.add_argument('--no-imu',action='store_true',help='Record legacy RGB-D + LiDAR only')
+     args=parser.parse_args()
+     if args.duration is not None and (not __import__('math').isfinite(args.duration) or args.duration<=0):
+         parser.error('--duration must be positive and finite')
+-    full=not args.camera_only
+-    with_imu=full and not args.no_imu
++    # full controls JT128 and its PTP clock. Body IMU uses a separate wired relay.
++    full=not (args.camera_only or args.no_lidar)
++    with_imu=not (args.camera_only or args.no_imu)
++    no_lidar_label='RGB-D + BODY IMU (no lidar)' if with_imu else 'CAMERA ONLY (no lidar)'
+     if not re.fullmatch(r'[\w.-]{1,60}',args.name):parser.error('Scene name: letters, digits, Chinese, _, . or -; max 60')
+     cfg=json.loads(Path(args.config).read_text(encoding='utf-8'))
+     if cfg['queue_size']<1:parser.error('queue_size must be positive')
+@@ -115,7 +118,7 @@
+     root=Path(cfg['data_root']);root.mkdir(parents=True,exist_ok=True)
+     if shutil.disk_usage(root).free<cfg['minimum_free_gib']*1024**3:raise SystemExit('Free disk below configured minimum')
+     stamp=datetime.now(ZoneInfo('Asia/Shanghai')).strftime('%Y%m%d_%H%M%S_%f')
+-    folder=root/(f'{stamp}_{args.name}'+('' if full else '_camera_only'));folder.mkdir()
++    folder=root/(f'{stamp}_{args.name}'+('' if full else ('_no_lidar' if with_imu else '_camera_only')));folder.mkdir()
+     directories=['rgb','depth','calibration','diagnostics','previews']
+     if full:directories+=['lidar','diagnostics/warmup']
+     for name in directories:
+@@ -126,7 +129,7 @@
+                   requested_duration_seconds=args.duration,cross_sensor_accuracy='unknown; not measured',
+                   timezone='Asia/Shanghai',recording_started_ns=None)
+     if with_imu:
+-        manifest.update(schema_version=2,mode='rgbd_lidar_body_imu')
++        manifest.update(schema_version=2,mode='rgbd_lidar_body_imu' if full else 'rgbd_body_imu')
+         manifest['required_sensors'].append('body_imu')
+     manifest['software']=dict(python=sys.version,packages={n:importlib.metadata.version(n) for n in ('pyorbbecsdk2','numpy','Pillow')})
+     events=(folder/'events.jsonl').open('w');syncfile=(folder/'sync.jsonl').open('w')
+@@ -137,7 +140,7 @@
+     reason='startup_failed';exit_code=1;sync_bad=False;sync_intervals=[];bad_since=None
+     try:
+         save_json(folder/'manifest.json',manifest)
+-        if full:
++        if full or with_imu:
+             carrier=Path('/sys/class/net',cfg['interface'],'carrier')
+             if carrier.exists() and carrier.read_text().strip()!='1':
+                 raise RuntimeError(f"No wired link on {cfg['interface']}; connect the robot and blackbox before recording")
+@@ -145,13 +148,13 @@
+             from imu import Imu, calibration_metadata
+             save_json(folder/'calibration/body_imu.json',calibration_metadata(cfg))
+             imu=Imu(cfg,folder);imu.start()
+-        if full:manifest['network']=json.loads(subprocess.check_output(['ip','-j','addr','show',cfg['interface']],text=True))
++        if full or with_imu:manifest['network']=json.loads(subprocess.check_output(['ip','-j','addr','show',cfg['interface']],text=True))
+         manifest['host_ntp']=subprocess.check_output(['timedatectl','show','-p','NTPSynchronized','-p','NTP'],text=True).strip()
+         manifest['usb_topology']=subprocess.check_output(['lsusb','-t'],text=True)
+         if full:manifest['lidar']=calibration(cfg['lidar_ip'],folder/'calibration')
+-        else:manifest['lidar']=dict(status='not_recorded',reason='explicit camera-only mode')
++        else:manifest['lidar']=dict(status='not_recorded',reason='explicit --no-lidar' if args.no_lidar else 'explicit camera-only mode')
+         joint=dict(status='uncalibrated',transform=None)
+-        if cfg.get('joint_extrinsic'):
++        if cfg.get('joint_extrinsic') and not args.no_lidar:
+             source=Path(cfg['joint_extrinsic']);data=json.loads(source.read_text())
+             import numpy as np
+             matrix=np.asarray(data['T_lidar_from_depth'],dtype=float)
+@@ -200,7 +203,7 @@
+             packet_sane=not full or (warmstats.last_lidar_us is not None and abs(time.time_ns()//1000-warmstats.last_lidar_us)<2_000_000)
+             event(syncfile,'warmup',lidar=current,phc=clocks.phc_status() if clocks else None,camera_valid=good,packet_utc_sane=packet_sane if full else None,imu_ready=imu.healthy() if imu else None)
+             if imu:print(f'IMU ready={imu.healthy()}',flush=True)
+-            print(f"Waiting: camera_valid={good}"+(f" lidar={current['state']} PHC={clocks.phc_status()} packet_UTC={packet_sane}" if full else ' (camera-only)'),flush=True)
++            print(f"Waiting: camera_valid={good}"+(f" lidar={current['state']} PHC={clocks.phc_status()} packet_UTC={packet_sane}" if full else ' '+no_lidar_label),flush=True)
+             if synced and packet_sane and ready_since and now-ready_since>=cfg['camera_ready_seconds']:break
+         else:
+             raise RuntimeError('Stopped before ready' if stop.is_set() else 'Synchronization readiness timed out')
+@@ -231,7 +234,7 @@
+         if imu:last_seen['body_imu']=start
+         base_clock=time.time()-time.monotonic()
+         bad_camera_interval=False
+-        print(('开始录制 / RECORDING' if full else '开始相机测试录制 / CAMERA ONLY (no lidar)')+' — Ctrl+C to stop',flush=True)
++        print(('开始录制 / RECORDING' if full else no_lidar_label)+' — Ctrl+C to stop',flush=True)
+         while not stop.is_set():
+             for row,array in camera.read():
+                 writer.put((row,array));last_seen[row['stream']]=time.monotonic()
+@@ -267,7 +270,7 @@
+             bad_camera_interval=False
+             free=shutil.disk_usage(folder).free/1024**3
+             rates={s:(camera.counts[s]-last_counts[s])/max(elapsed,.001) for s in baseline}
+-            lidar_text=f"LiDAR {(packets-last_packets)/max(elapsed,.001):.0f} pkt/s gaps={stats.missing} PTP={current['state']} | " if full else 'CAMERA ONLY | '
++            lidar_text=f"LiDAR {(packets-last_packets)/max(elapsed,.001):.0f} pkt/s gaps={stats.missing} PTP={current['state']} | " if full else no_lidar_label+' | '
+             print(f"{now-start:7.1f}s RGB {rates['rgb']:4.1f} Depth {rates['depth']:4.1f} fps | "+lidar_text+
+                   f"frames_gap={sum(camera.gaps[s]-basegaps[s] for s in basegaps)} queue={writer.queue.qsize()} drop={writer.dropped} sync={healthy} free={free:.1f}GiB",flush=True)
+             last_counts=camera.counts.copy();last_packets=packets
+--- a/check_dataset.py
++++ b/check_dataset.py
+@@ -14,7 +14,8 @@
+ def check(folder):
+     folder=Path(folder);manifest=json.loads((folder/'manifest.json').read_text())
+     cfg=manifest['config'];issues=[];storage_issues=[];streams={}
+-    full=manifest.get('mode','rgbd_lidar')!='camera_only'
++    full=('lidar' in manifest['required_sensors'] if 'required_sensors' in manifest
++          else manifest.get('mode','rgbd_lidar')!='camera_only')
+     for stream in ('rgb','depth'):
+         path=folder/f'{stream}.csv'
+         rows=[]
+@@ -77,7 +78,9 @@
+             sampled_nonzero_ratio=depth_valid)
+     stats=PacketStats(folder/'lidar',cfg['lidar_ip'],manifest.get('time_reference',{}).get('lidar_raw_to_utc_subtract_seconds',0))
+     pcap_error=None
+-    try:stats.poll();lidar=stats.result()
++    try:
++        if full:stats.poll()
++        lidar=stats.result()
+     except (OSError,ValueError) as e:
+         pcap_error=str(e);lidar=stats.result()
+     finally:stats.close()
+@@ -122,7 +125,7 @@
+     sync_ok=(manifest['recording_started_ns'] is not None and not manifest.get('synchronization_lost',True)
+              and bool(sync_samples) and all(s.get('healthy') for s in sync_samples) and sync_error is None
+              and all(s['invalid_timestamps']==0 for s in streams.values()))
+-    if any(abs(x)>2000000 for x in lidar['sampled_receive_minus_lidar_us']):sync_ok=False
++    if full and any(abs(x)>2000000 for x in lidar['sampled_receive_minus_lidar_us']):sync_ok=False
+     if not sync_ok:issues.append('Clock synchronization requires inspection')
+     has_imu='body_imu' in manifest.get('required_sensors',[]) or manifest.get('mode')=='rgbd_lidar_body_imu'
+     imu_report=None;overlap=None
+@@ -141,27 +144,33 @@
+             calibration_ok=False;issues.append('Body IMU calibration metadata missing/invalid');storage_issues.append(issues[-1])
+         starts=[imu_report['first_ns'],manifest.get('recording_started_ns')]
+         ends=[imu_report['last_ns'],manifest.get('recording_ended_ns')]
+-        for a,b in [(lidar['first_lidar_utc_us'],lidar['last_lidar_utc_us'])]+[(v['first_global_us'],v['last_global_us']) for v in streams.values()]:
++        intervals=[(v['first_global_us'],v['last_global_us']) for v in streams.values()]
++        if full:intervals.append((lidar['first_lidar_utc_us'],lidar['last_lidar_utc_us']))
++        for a,b in intervals:
+             starts.append(a*1000 if a is not None else None);ends.append(b*1000 if b is not None else None)
+         if None not in starts+ends and min(ends)>max(starts):
+             overlap=dict(start_utc_ns=max(starts),end_utc_ns=min(ends),seconds=(min(ends)-max(starts))/1e9)
+             duration=(manifest['recording_ended_ns']-manifest['recording_started_ns'])/1e9
+             if duration-overlap['seconds']>1.:issues.append('Common sensor coverage falls over 1 s short of recording')
+-        else:issues.append('No common RGB/depth/LiDAR/body IMU time coverage')
++        else:issues.append('No common RGB/depth/LiDAR/body IMU time coverage' if full else 'No common RGB/depth/body IMU time coverage')
+     joint=json.loads((folder/'calibration/joint_extrinsic.json').read_text()) if (folder/'calibration/joint_extrinsic.json').exists() else {}
++    clock_scope='camera + lidar' if full else 'camera'
++    if has_imu:clock_scope+=' + body IMU'
++    elif not full:clock_scope+=' global mapping only; no lidar/PTP'
++    no_lidar_summary='RGB-D + body IMU; LiDAR not recorded' if has_imu else 'CAMERA ONLY; LiDAR not recorded'
+     report=dict(schema_version=1,dataset=str(folder),mode=manifest.get('mode','rgbd_lidar'),status='pass' if not issues else 'needs_check',
+         issues=issues,streams=streams,lidar=lidar,
+         calibration_verified=calibration_ok,
+         storage_integrity='verified' if not storage_issues else 'needs_check',storage_issues=storage_issues,
+         clock_synchronization=dict(status='maintained' if sync_ok else 'needs_check',
+-                                   scope='camera + lidar + body IMU' if has_imu else ('camera + lidar' if full else 'camera global mapping only; no lidar/PTP'),
++                                   scope=clock_scope,
+                                    samples=len(sync_samples),log_error=sync_error,
+                                    bad_intervals_ns=manifest.get('sync_bad_intervals_ns',[])),
+         actual_cross_sensor_timing_accuracy=dict(status='unknown',measured_error_us=None,
+             explanation='PTP lock, reported servo offset and receive-time differences do not measure acquisition alignment'),
+         joint_extrinsic_status=joint.get('status','missing'))
+     report['summary']=(f"Result: {report['status']} | RGB {streams['rgb']['frames']} / Depth {streams['depth']['frames']} | "
+-        +(f"LiDAR {lidar['packets'].get(2368,0)} packets, missing={lidar['sequence_missing']}, kernel_drop={lidar['kernel_drops']}\n" if full else 'CAMERA ONLY; LiDAR not recorded\n')+
++        +(f"LiDAR {lidar['packets'].get(2368,0)} packets, missing={lidar['sequence_missing']}, kernel_drop={lidar['kernel_drops']}\n" if full else no_lidar_summary+'\n')+
+         f"Clock status: {report['clock_synchronization']['status']}; actual cross-sensor accuracy: UNKNOWN\n"+
+         '\n'.join(issues))
+     if has_imu:
+--- a/record.sh
++++ b/record.sh
+@@ -8,7 +8,7 @@
+ fi
+ if [[ ${1:-} == --inside-tmux ]]; then
+   shift
+-  if [[ " $* " != *" --camera-only "* ]]; then sudo -v; fi
++  if [[ " $* " != *" --camera-only "* && " $* " != *" --no-lidar "* ]]; then sudo -v; fi
+   exec .venv/bin/python -u record.py "$@"
+ fi
+ if tmux has-session -t build_bench 2>/dev/null; then

@@ -1,0 +1,23 @@
+{
+  "dataset": "/home/zhaolab/Data/benchmark_data/20261102_195714_927669_outdoor_walk01",
+  "start_utc_ns": 1793620671000000000,
+  "end_utc_ns": 1793620865000000000,
+  "first_message_utc_ns": 1793620671867911200,
+  "last_message_utc_ns": 1793620863971004156,
+  "image_stride": 1,
+  "message_counts": {
+    "/sensors/lidar/points": 1915,
+    "/sensors/imu/data": 38398,
+    "/camera/color/image_raw": 2877,
+    "/camera/aligned_depth_to_color/image_raw": 2877,
+    "/camera/color/camera_info": 2877,
+    "/camera/depth/points": 2877
+  },
+  "invalid_imu_sequences_in_source": [
+    24854,
+    24959
+  ],
+  "color_geometry": "rectified at original K despite retained image_raw topic name",
+  "depth_geometry": "depth projected into rectified RGB; 32FC1 metres; no hole filling",
+  "camera_external_transform": "not included; separate calibration required"
+}

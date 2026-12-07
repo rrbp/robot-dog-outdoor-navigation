@@ -1,0 +1,114 @@
+# Live navigation only: clip at 0.30 m above the instantaneous LiDAR origin,
+# along the gravity-aligned vertical axis. Keep ground classification and no lower cut.
+# Downstream layers stay unbounded to avoid clipping in absolute map/odom Z.
+# Raw clearing observations remain unchanged.
+navigation_obstacles:
+  ros__parameters:
+    frame_id: lidar
+    map_frame_id: odom
+    qos: 1
+    Grid/CellSize: '0.05'
+    Grid/NormalsSegmentation: 'true'
+    Grid/NormalK: '20'
+    Grid/ClusterRadius: '0.1'
+    Grid/MinClusterSize: '10'
+    Grid/MaxGroundAngle: '45'
+    Grid/FlatObstacleDetected: 'true'
+    Grid/MapFrameProjection: 'false'  # Do not add absolute odometry altitude.
+    Grid/MinGroundHeight: '0'        # Zero disables the lower height cut.
+    Grid/MaxGroundHeight: '0'
+    Grid/MaxObstacleHeight: '0.30'   # Metres above the lidar frame origin after leveling.
+    Grid/RangeMax: '8'
+    Grid/RangeMin: '0.35'
+    Grid/3D: 'true'
+local_costmap:
+  local_costmap:
+    ros__parameters:
+      obstacle_layer:
+        min_obstacle_height: -.inf
+        max_obstacle_height: .inf
+        observation_sources: classified_obstacles raw_clearing
+        classified_obstacles:
+          topic: /navigation/planar_obstacles
+          data_type: PointCloud2
+          sensor_frame: nav_lidar
+          min_obstacle_height: -.inf
+          max_obstacle_height: .inf
+          marking: true
+          clearing: false
+          obstacle_max_range: 6.0
+          obstacle_min_range: 0.35
+        raw_clearing:
+          topic: /navigation/planar_clearing
+          data_type: PointCloud2
+          sensor_frame: nav_lidar
+          min_obstacle_height: -.inf
+          max_obstacle_height: .inf
+          marking: false
+          clearing: true
+          raytrace_max_range: 8.0
+          raytrace_min_range: 0.0
+          obstacle_max_range: 6.0
+          obstacle_min_range: 0.35
+global_costmap:
+  global_costmap:
+    ros__parameters:
+      obstacle_layer:
+        min_obstacle_height: -.inf
+        max_obstacle_height: .inf
+        observation_sources: classified_obstacles raw_clearing
+        classified_obstacles:
+          topic: /navigation/planar_obstacles
+          data_type: PointCloud2
+          sensor_frame: nav_lidar
+          min_obstacle_height: -.inf
+          max_obstacle_height: .inf
+          marking: true
+          clearing: false
+          obstacle_max_range: 6.0
+          obstacle_min_range: 0.35
+        raw_clearing:
+          topic: /navigation/planar_clearing
+          data_type: PointCloud2
+          sensor_frame: nav_lidar
+          min_obstacle_height: -.inf
+          max_obstacle_height: .inf
+          marking: false
+          clearing: true
+          raytrace_max_range: 8.0
+          raytrace_min_range: 0.0
+          obstacle_max_range: 6.0
+          obstacle_min_range: 0.35
+collision_monitor:
+  ros__parameters:
+    # Both observations are already in fixed nav_odom. Use the latest available
+    # base transform rather than blocking each command for a future LIO frame.
+    base_shift_correction: false
+    observation_sources:
+    - classified_obstacles
+    - terrain
+    classified_obstacles:
+      type: pointcloud
+      topic: /navigation/planar_obstacles
+      min_height: -.inf
+      max_height: .inf
+      enabled: true
+    terrain:
+      type: pointcloud
+      topic: /navigation/planar_terrain
+      min_height: -.inf
+      max_height: .inf
+      enabled: true
+    # Predict collisions of the padded footprint under the requested vx/vy/wz.
+    # A static forward STOP box also blocked motion away from side obstacles.
+    polygons:
+    - FootprintApproach
+    FootprintApproach:
+      type: polygon
+      action_type: approach
+      points: "[[0.26, 0.25], [0.26, -0.25], [-0.15, -0.25], [-0.15, 0.25]]"
+      time_before_collision: 1.8
+      simulation_time_step: 0.05
+      min_points: 3
+      visualize: true
+      enabled: true

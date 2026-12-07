@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.16)
+project(high_speed_navigation_checks)
+find_package(ament_cmake REQUIRED)
+find_package(nav2_mppi_controller REQUIRED)
+find_package(pluginlib REQUIRED)
+add_executable(critic_score critic_score.cpp)
+target_compile_features(critic_score PRIVATE cxx_std_17)
+ament_target_dependencies(critic_score nav2_mppi_controller pluginlib)

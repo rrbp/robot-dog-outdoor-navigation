@@ -1,0 +1,4 @@
+string query
+---
+PlaceCandidate[] candidates     # at most 3, best first; empty = not found
+bool ambiguous                  # top two scores differ by less than ambiguity_margin

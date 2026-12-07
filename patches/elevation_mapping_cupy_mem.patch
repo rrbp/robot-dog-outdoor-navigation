@@ -1,0 +1,655 @@
+diff --git a/elevation_mapping_cupy/config/core/core_param.yaml b/elevation_mapping_cupy/config/core/core_param.yaml
+index c66d727..5dfb8e7 100644
+--- a/elevation_mapping_cupy/config/core/core_param.yaml
++++ b/elevation_mapping_cupy/config/core/core_param.yaml
+@@ -65,6 +65,7 @@
+     enable_drift_corrected_TF_publishing: false
+     #### Traversability filter ########
+     use_chainer: false                              # If false, uses the PyTorch backend (GPU).
++    semantic_height_tolerance: 0.15                 # Classify only points near an already measured surface.
+ 
+     #### Upper bound ########
+     use_only_above_for_upper_bound: false
+diff --git a/elevation_mapping_cupy/elevation_mapping_cupy/elevation_mapping.py b/elevation_mapping_cupy/elevation_mapping_cupy/elevation_mapping.py
+index 6ce7f4a..f1236ea 100644
+--- a/elevation_mapping_cupy/elevation_mapping_cupy/elevation_mapping.py
++++ b/elevation_mapping_cupy/elevation_mapping_cupy/elevation_mapping.py
+@@ -16,6 +16,7 @@ from elevation_mapping_cupy.traversability_filter import (
+     get_filter_torch,
+ )
+ from elevation_mapping_cupy.parameter import Parameter
++from elevation_mapping_cupy.fusion.pointcloud_class_average import ClassAverage
+ 
+ from elevation_mapping_cupy.kernels import (
+     add_points_kernel,
+@@ -107,6 +108,16 @@ class ElevationMap:
+         self.map_length = param.map_length
+         self.cell_n = param.cell_n
+ 
++        # Restore the official MEM class-average fusion removed from the ROS2 branch.
++        # The configured scalar channels are probabilities; NaN means unobserved.
++        self.semantic_layer_names = list(dict.fromkeys(
++            channel for config in param.subscriber_cfg.values() for channel in config.get("channels", [])
++        ))
++        self.semantic_map = cp.full((len(self.semantic_layer_names), self.cell_n, self.cell_n), cp.nan, dtype=self.data_type)
++        self.semantic_new = cp.zeros_like(self.semantic_map)
++        self.semantic_counts = cp.zeros((3, self.cell_n, self.cell_n), dtype=self.data_type)
++        self.semantic_fusion = ClassAverage(param)
++
+         self.map_lock = threading.Lock()
+         self.elevation_map = xp.zeros((7, self.cell_n, self.cell_n), dtype=self.data_type)
+         self.layer_names = [
+@@ -158,6 +169,7 @@ class ElevationMap:
+         """Reset all the layers of the elevation & the semantic map."""
+         with self.map_lock:
+             self.elevation_map *= 0.0
++            self.semantic_map.fill(cp.nan)
+             # Initial variance
+             self.elevation_map[1] += self.initial_variance
+             self.plugin_manager.reset_layers()
+@@ -256,6 +268,8 @@ class ElevationMap:
+             self.elevation_map = cp.roll(self.elevation_map, shift_value, axis=(1, 2))
+             self.pad_value(self.elevation_map, shift_value, value=0.0)
+             self.pad_value(self.elevation_map, shift_value, idx=1, value=self.initial_variance)
++            self.semantic_map = cp.roll(self.semantic_map, shift_value, axis=(1, 2))
++            self.pad_value(self.semantic_map, shift_value, value=cp.nan)
+             # Plugin layers are computed on-demand; invalidate cache when shifting.
+             self.plugin_manager.reset_layers()
+ 
+@@ -414,6 +428,7 @@ class ElevationMap:
+                 self.elevation_map,
+                 size=(self.cell_n * self.cell_n),
+             )
++            self.semantic_map[:, self.elevation_map[2] <= 0.5] = cp.nan
+ 
+             if self.param.enable_overlap_clearance:
+                 self.clear_overlap_map(t)
+@@ -500,6 +515,11 @@ class ElevationMap:
+         """
+         raw_points = cp.asarray(raw_points, dtype=self.data_type)
+         additional_channels = channels[3:]
++        if additional_channels:
++            # Semantic points share the depth exposure with the geometry cloud.
++            # Classify existing terrain without counting that depth twice as height evidence.
++            self.update_semantics(raw_points, additional_channels, cp.asarray(R, dtype=self.data_type), cp.asarray(t, dtype=self.data_type))
++            return
+         self.update_map_with_kernel(
+             raw_points,
+             additional_channels,
+@@ -509,6 +529,27 @@ class ElevationMap:
+             orientation_noise,
+         )
+ 
++    def update_semantics(self, points, channels, R, t):
++        """Fuse probabilities only at observed surface cells; preserve geometric state."""
++        with self.map_lock:
++            world = points[:, :3] @ R.T + t
++            # Same nearest-cell rule as map_utils: internal rows=Y, columns=X.
++            cell = cp.floor((world[:, :2] - self.center[:2]) / self.resolution + self.cell_n / 2).astype(cp.int32)
++            inside = ((cell > 0) & (cell < self.cell_n - 1)).all(axis=1)
++            points = points[inside].copy()
++            world, cell = world[inside], cell[inside]
++            index = cell[:, 1] * self.cell_n + cell[:, 0]
++            valid = self.elevation_map[2].ravel()[index] > 0.5
++            valid &= cp.abs(world[:, 2] - self.center[2] - self.elevation_map[0].ravel()[index]) <= self.param.semantic_height_tolerance
++            # The native MEM kernel consumes [cell index, accepted, inside, probabilities...].
++            points[:, 0], points[:, 1], points[:, 2] = index, valid, 1
++            self.semantic_counts[2].fill(0.0)
++            cp.add.at(self.semantic_counts[2].ravel(), index, valid.astype(self.data_type))
++            self.semantic_new.fill(0.0)
++            pcl_ids = cp.arange(3, 3 + len(channels), dtype=cp.int32)
++            layer_ids = cp.asarray([self.semantic_layer_names.index(name) for name in channels], dtype=cp.int32)
++            self.semantic_fusion(points, R, t, pcl_ids, layer_ids, self.semantic_counts, self.semantic_map, self.semantic_new)
++
+     def input_image(
+         self,
+         image: List[cp._core.core.ndarray],
+@@ -742,6 +783,8 @@ class ElevationMap:
+         """
+         if name in self.layer_names:
+             return True
++        elif name in self.semantic_layer_names:
++            return True
+         elif name in self.plugin_manager.layer_names:
+             return True
+         else:
+@@ -779,6 +822,9 @@ class ElevationMap:
+                 m = self.normal_map.copy()[1, 1:-1, 1:-1]
+             elif name == "normal_z":
+                 m = self.normal_map.copy()[2, 1:-1, 1:-1]
++            elif name in self.semantic_layer_names:
++                index = self.semantic_layer_names.index(name)
++                m = cp.where(self.elevation_map[2, 1:-1, 1:-1] > 0.5, self.semantic_map[index, 1:-1, 1:-1], cp.nan)
+             elif name in self.plugin_manager.layer_names:
+                 self.plugin_manager.update_with_name(
+                     name,
+@@ -1010,6 +1056,7 @@ class ElevationMap:
+         ordered: List[str] = []
+         for container in (
+             self.layer_names,
++            self.semantic_layer_names,
+             getattr(self.plugin_manager, "layer_names", []),
+         ):
+             for name in container:
+@@ -1153,6 +1200,9 @@ class ElevationMap:
+         if name in NORMAL_LAYER_TO_INDEX:
+             idx = NORMAL_LAYER_TO_INDEX[name]
+             return self.normal_map[idx, 1:-1, 1:-1]
++        if name in self.semantic_layer_names:
++            idx = self.semantic_layer_names.index(name)
++            return self.semantic_map[idx, 1:-1, 1:-1]
+         if name in getattr(self.plugin_manager, "layer_names", []):
+             idx = self.plugin_manager.layer_names.index(name)
+             return self.plugin_manager.layers[idx, 1:-1, 1:-1]
+diff --git a/elevation_mapping_cupy/elevation_mapping_cupy/elevation_mapping_node.py b/elevation_mapping_cupy/elevation_mapping_cupy/elevation_mapping_node.py
+index f9478fa..102169d 100644
+--- a/elevation_mapping_cupy/elevation_mapping_cupy/elevation_mapping_node.py
++++ b/elevation_mapping_cupy/elevation_mapping_cupy/elevation_mapping_node.py
+@@ -1,15 +1,16 @@
+ #!/usr/bin/env python3
+ import math
++import json
+ import message_filters
+ import numpy as np
+ import os
+ from pathlib import Path
+ from functools import partial
++from time import perf_counter
+ from typing import Dict, List
+ 
+ import rclpy
+ from rclpy.node import Node
+-from rclpy.qos import QoSPresetProfiles
+ from ament_index_python.packages import get_package_share_directory
+ from cv_bridge import CvBridge
+ from elevation_map_msgs.msg import ChannelInfo
+@@ -140,6 +141,11 @@ class ElevationMappingNode(Node):
+         self.param.update()
+         self._pointcloud_process_counter = 0
+         self._image_process_counter = 0
++        self._cloud_counts = {key: dict(received=0, empty=0, tf_missing=0, tf_accepted=0,
++                                      points=0, semantic_points_accepted=0, parse_s=0.0,
++                                      tf_s=0.0, fusion_s=0.0, latest_age_s=0.0,
++                                      max_age_s=0.0) for key in self.my_subscribers}
++        self._publish_counts = dict(messages=0, total_s=0.0)
+         self._map = ElevationMap(self.param)
+         self._map_data = np.zeros(
+             (self._map.cell_n - 2, self._map.cell_n - 2), dtype=np.float32
+@@ -151,7 +157,8 @@ class ElevationMappingNode(Node):
+ 
+     def initialize_ros(self) -> None:
+         self._tf_buffer = tf2_ros.Buffer()
+-        self._listener = tf2_ros.TransformListener(self._tf_buffer, self)
++        # TF owns a separate node/thread, so exact-time waits cannot block TF receipt.
++        self._listener = tf2_ros.TransformListener(self._tf_buffer, node=None, spin_thread=True)
+         self.get_ros_params()
+ 
+     def get_ros_params(self) -> None:
+@@ -206,6 +213,7 @@ class ElevationMappingNode(Node):
+         # Assign to self.param so it won't use defaults. This is research code: crash loudly if
+         # a required parameter is missing or mistyped.
+         self.param.use_chainer = self.use_chainer
++        self.param.semantic_height_tolerance = self.get_parameter('semantic_height_tolerance').value
+         if self.has_parameter("plugin_config_file"):
+             plugin_config_file = self.get_parameter("plugin_config_file").get_parameter_value().string_value
+             assert plugin_config_file
+@@ -370,13 +378,13 @@ class ElevationMappingNode(Node):
+             if not topic_name:
+                 raise ValueError(f"Subscriber '{key}' is missing required key 'topic_name'.")
+ 
+-            # Use sensor data QoS (BEST_EFFORT) for point clouds
+-            qos_profile = QoSPresetProfiles.get_from_short_key("sensor_data")
++            # The LIO, depth and semantic publishers use reliable DDS; preserve
++            # large cloud fragments instead of dropping whole observations.
+             self._pointcloud_subs[key] = self.create_subscription(
+                 PointCloud2,
+                 topic_name,
+                 partial(self.pointcloud_callback, sub_key=key),
+-                qos_profile,
++                10,
+             )
+ 
+     def channel_info_callback(self, msg: ChannelInfo, sub_key: str) -> None:
+@@ -429,6 +437,11 @@ class ElevationMappingNode(Node):
+             self.time_interval,
+             self.update_time
+         )
++        # Replay evidence distinguishes each sensor and truly accepted semantic points.
++        self.timer_input_counts = self.create_timer(
++            10.0, lambda: self.get_logger().info("input_counts " + json.dumps(self._cloud_counts, sort_keys=True)
++                                                + " publish_counts " + json.dumps(self._publish_counts))
++        )
+         self.timer_cupy_memory_pool = None
+         if self.cupy_memory_pool_trim_interval_s > 0.0:
+             self.timer_cupy_memory_pool = self.create_timer(
+@@ -469,6 +482,7 @@ class ElevationMappingNode(Node):
+         publisher = self._publishers_dict[key]
+         if publisher.get_subscription_count() == 0:
+             return
++        publish_start = perf_counter()
+         center = self._get_map_center()
+         gm = GridMap()
+         gm.header.frame_id = self.map_frame
+@@ -477,18 +491,10 @@ class ElevationMappingNode(Node):
+         actual_map_length = (self._map.cell_n - 2) * self._map.resolution
+         gm.info.length_x = actual_map_length
+         gm.info.length_y = actual_map_length
+-        if self._map_t is not None:
+-            gm.info.pose.position.x = self._map_t.x
+-            gm.info.pose.position.y = self._map_t.y
+-            # grid_map_ros (and our RViz usage) treats GridMap as a horizontal 2.5D surface and ignores pose.z and
+-            # pose.orientation. Foxglove's GridMap renderer *does* apply them, which can make the map appear tilted
+-            # and shifted in Z when we embed the robot pose here. Keep pose.x/y as the map center in `map_frame`,
+-            # but publish a neutral pose for visualization sanity.
+-            gm.info.pose.position.z = 0.0
+-        else:
+-            gm.info.pose.position.x = float(center[0])
+-            gm.info.pose.position.y = float(center[1])
+-            gm.info.pose.position.z = 0.0
++        # Array indices are relative to this quantized center, not the raw robot pose.
++        gm.info.pose.position.x = float(center[0])
++        gm.info.pose.position.y = float(center[1])
++        gm.info.pose.position.z = 0.0
+ 
+         gm.info.pose.orientation.x = 0.0
+         gm.info.pose.orientation.y = 0.0
+@@ -507,6 +513,8 @@ class ElevationMappingNode(Node):
+         gm.outer_start_index = 0
+         gm.inner_start_index = 0
+         publisher.publish(gm)
++        self._publish_counts["messages"] += 1
++        self._publish_counts["total_s"] += perf_counter() - publish_start
+ 
+     def handle_masked_replace(self, request, response):
+         try:
+@@ -818,47 +826,14 @@ class ElevationMappingNode(Node):
+             return self._tf_buffer.lookup_transform(
+                 target_frame,
+                 source_frame,
+-                time
++                time,
++                timeout=Duration(seconds=0.2),
+             )
+-        except tf2_ros.ExtrapolationException:
+-            # Time is in the future/past, try with latest available
+-            try:
+-                return self._tf_buffer.lookup_transform(
+-                    target_frame,
+-                    source_frame,
+-                    rclpy.time.Time()
+-                )
+-            # NOTE: The second lookup can also throw ExtrapolationException (e.g., TF buffer not populated yet,
+-            # or timestamps are discontinuous during sim resets). If we don't catch it here the whole node dies.
+-            except (
+-                tf2.LookupException,
+-                tf2.ConnectivityException,
+-                tf2.ExtrapolationException,
+-                tf2_ros.ExtrapolationException,
+-            ) as e:
+-                self.get_logger().warning(
+-                    f"Transform from '{source_frame}' to '{target_frame}' not available: {e}",
+-                    throttle_duration_sec=5.0
+-                )
+-                return None
+-        except tf2.LookupException as e:
+-            # Frame doesn't exist
++        except (tf2.LookupException, tf2.ConnectivityException, tf2.ExtrapolationException) as e:
++            # Sensor measurements require their acquisition-time transform.
++            # Missing TF means skip this observation, never use a different-time pose.
+             self.get_logger().warning(
+-                f"Frame '{target_frame}' or '{source_frame}' does not exist: {e}",
+-                throttle_duration_sec=5.0
+-            )
+-            return None
+-        except tf2.ConnectivityException as e:
+-            # No transform path between frames
+-            self.get_logger().warning(
+-                f"No transform path from '{source_frame}' to '{target_frame}': {e}",
+-                throttle_duration_sec=5.0
+-            )
+-            return None
+-        except Exception as e:
+-            # Catch any other unexpected TF2 errors
+-            self.get_logger().warning(
+-                f"Unexpected TF2 error for transform from '{source_frame}' to '{target_frame}': {e}",
++                f"Skipping observation without exact transform '{source_frame}' to '{target_frame}': {e}",
+                 throttle_duration_sec=5.0
+             )
+             return None
+@@ -913,7 +888,12 @@ class ElevationMappingNode(Node):
+         self._image_process_counter += 1
+ 
+     def pointcloud_callback(self, msg: PointCloud2, sub_key: str) -> None:
+-        self._last_t = msg.header.stamp
++        counts = self._cloud_counts[sub_key]
++        counts["received"] += 1
++        counts["latest_age_s"] = (self.get_clock().now().nanoseconds * 1e-9
++                                   - msg.header.stamp.sec - msg.header.stamp.nanosec * 1e-9)
++        counts["max_age_s"] = max(counts["max_age_s"], counts["latest_age_s"])
++        parse_start = perf_counter()
+         additional_channels = list(self.param.subscriber_cfg[sub_key].get("channels", []))
+         channels = ["x", "y", "z"] + additional_channels
+ 
+@@ -970,13 +950,17 @@ class ElevationMappingNode(Node):
+                     pts = np.hstack((pts, data))
+         else:
+             pts = _pointcloud2_xyz_f32(msg)
++        counts["parse_s"] += perf_counter() - parse_start
+         if pts.size == 0:
++            counts["empty"] += 1
+             return
++        counts["points"] += len(pts)
+ 
+         frame_sensor_id = msg.header.frame_id
+         if not frame_sensor_id:
+             raise ValueError("PointCloud2 header.frame_id is empty.")
+ 
++        tf_start = perf_counter()
+         if frame_sensor_id == self.map_frame:
+             t_np = np.zeros(3, dtype=np.float32)
+             R = np.eye(3, dtype=np.float32)
+@@ -988,13 +972,26 @@ class ElevationMappingNode(Node):
+             )
+             if transform_sensor_to_map is None:
+                 # Transform not available yet.
++                counts["tf_missing"] += 1
++                counts["tf_s"] += perf_counter() - tf_start
+                 return
+             t = transform_sensor_to_map.transform.translation
+             q = transform_sensor_to_map.transform.rotation
+             t_np = np.array([t.x, t.y, t.z], dtype=np.float32)
+             R = quaternion_matrix([q.x, q.y, q.z, q.w])[:3, :3].astype(np.float32)
+ 
++        counts["tf_s"] += perf_counter() - tf_start
++        fusion_start = perf_counter()
+         self._map.input_pointcloud(pts, channels, R, t_np, 0, 0)
++        self._map.elevation_map.device.synchronize()
++        counts["fusion_s"] += perf_counter() - fusion_start
++        counts["tf_accepted"] += 1
++        if additional_channels:
++            counts["semantic_points_accepted"] += int(self._map.semantic_counts[2].sum().item())
++        # Only consumed geometry advances the map clock; rejected TF and delayed
++        # classifications must not move the map to a future/older acquisition pose.
++        if not additional_channels:
++            self._last_t = msg.header.stamp
+         self._pointcloud_process_counter += 1
+ 
+     def pose_update(self) -> None:
+@@ -1031,6 +1028,8 @@ class ElevationMappingNode(Node):
+ def main(args=None) -> None:
+     rclpy.init(args=args)
+     node = ElevationMappingNode()
++    # All map operations stay serial; the listener's own executor receives TF
++    # during exact-stamp waits without the Python multithreaded executor busy-loop.
+     executor = rclpy.executors.SingleThreadedExecutor()
+     executor.add_node(node)
+     try:
+diff --git a/elevation_mapping_cupy/elevation_mapping_cupy/fusion/__init__.py b/elevation_mapping_cupy/elevation_mapping_cupy/fusion/__init__.py
+new file mode 100644
+index 0000000..e69de29
+diff --git a/elevation_mapping_cupy/elevation_mapping_cupy/fusion/fusion_manager.py b/elevation_mapping_cupy/elevation_mapping_cupy/fusion/fusion_manager.py
+new file mode 100644
+index 0000000..aca34a6
+--- /dev/null
++++ b/elevation_mapping_cupy/elevation_mapping_cupy/fusion/fusion_manager.py
+@@ -0,0 +1,112 @@
++#
++# Copyright (c) 2023, Takahiro Miki. All rights reserved.
++# Licensed under the MIT license. See LICENSE file in the project root for details.
++#
++from abc import ABC, abstractmethod
++import cupy as cp
++from typing import List, Dict, Any
++from dataclasses import dataclass
++import importlib
++import inspect
++
++
++# @dataclass
++# class FusionParams:
++#     name: str
++
++
++class FusionBase(ABC):
++    """
++    This is a base class of Fusion
++    """
++
++    @abstractmethod
++    def __init__(self, *args, **kwargs):
++        """
++
++        Args:
++            fusion_params : FusionParams
++            The parameter of callback
++        """
++        self.name = None
++
++    @abstractmethod
++    def __call__(self, points_all, R, t, pcl_ids, layer_ids, elevation_map, semantic_map, new_map):
++        pass
++
++
++class FusionManager(object):
++    def __init__(self, params):
++        self.fusion_plugins: Dict[str, FusionBase] = {}
++        self.params = params
++        self.plugins = []
++
++    def register_plugin(self, plugin):
++        """
++        Register a new fusion plugin
++        """
++        try:
++            m = importlib.import_module("." + plugin, package="elevation_mapping_cupy.fusion")  # -> 'module'
++        except:
++            raise ValueError("Plugin {} does not exist.".format(plugin))
++        for name, obj in inspect.getmembers(m):
++
++            if inspect.isclass(obj) and issubclass(obj, FusionBase) and name != "FusionBase":
++                self.plugins.append(obj(self.params))
++
++    def get_plugin_idx(self, name: str, data_type: str):
++        """
++        Get a registered fusion plugin
++        """
++        name = data_type + "_" + name
++        for idx, plugin in enumerate(self.plugins):
++            if plugin.name == name:
++                return idx
++        print("[WARNING] Plugin {} is not in the list: {}".format(name, self.plugins))
++        return None
++
++    def execute_plugin(
++        self, name: str, points_all, R, t, pcl_ids, layer_ids, elevation_map, semantic_map, new_map, elements_to_shift
++    ):
++        """
++        Execute a registered fusion plugin
++        """
++        idx = self.get_plugin_idx(name, "pointcloud")
++        if idx is not None:
++            self.plugins[idx](
++                points_all, R, t, pcl_ids, layer_ids, elevation_map, semantic_map, new_map, elements_to_shift
++            )
++        # else:
++        #     raise ValueError("Plugin {} is not registered".format(name))
++
++    def execute_image_plugin(
++        self,
++        name: str,
++        sem_map_idx,
++        image,
++        j,
++        uv_correspondence,
++        valid_correspondence,
++        image_height,
++        image_width,
++        semantic_map,
++        new_map,
++    ):
++        """
++        Execute a registered fusion plugin
++        """
++        idx = self.get_plugin_idx(name, "image")
++        if idx is not None:
++            self.plugins[idx](
++                sem_map_idx,
++                image,
++                j,
++                uv_correspondence,
++                valid_correspondence,
++                image_height,
++                image_width,
++                semantic_map,
++                new_map,
++            )
++        # else:
++        #     raise ValueError("Plugin {} is not registered".format(name))
+diff --git a/elevation_mapping_cupy/elevation_mapping_cupy/fusion/pointcloud_class_average.py b/elevation_mapping_cupy/elevation_mapping_cupy/fusion/pointcloud_class_average.py
+new file mode 100644
+index 0000000..42aff88
+--- /dev/null
++++ b/elevation_mapping_cupy/elevation_mapping_cupy/fusion/pointcloud_class_average.py
+@@ -0,0 +1,127 @@
++#
++# Copyright (c) 2023, Takahiro Miki. All rights reserved.
++# Licensed under the MIT license. See LICENSE file in the project root for details.
++#
++import cupy as cp
++import numpy as np
++import string
++
++from .fusion_manager import FusionBase
++
++
++def sum_kernel(
++    resolution, width, height,
++):
++    """Sums the semantic values of the classes for the exponentiala verage or for the average.
++
++    Args:
++        resolution:
++        width:
++        height:
++
++    Returns:
++
++    """
++    # input the list of layers, amount of channels can slo be input through kernel
++    sum_kernel = cp.ElementwiseKernel(
++        in_params="raw U p, raw U R, raw U t, raw W pcl_chan, raw W map_lay, raw W pcl_channels",
++        out_params="raw U map, raw U newmap",
++        preamble=string.Template(
++            """
++                __device__ int get_map_idx(int idx, int layer_n) {
++                    const int layer = ${width} * ${height};
++                    return layer * layer_n + idx;
++                }
++            """
++        ).substitute(resolution=resolution, width=width, height=height),
++        operation=string.Template(
++            """
++            U id = floorf(i/pcl_channels[1]);
++            int layer = i % pcl_channels[1];
++            U idx = p[id * pcl_channels[0]];
++            U valid = p[id * pcl_channels[0] + 1];
++            U inside = p[id * pcl_channels[0] + 2];
++            if (valid) {
++                if (inside) {
++                    U feat = p[id * pcl_channels[0] + pcl_chan[layer]];
++                    atomicAdd(&newmap[get_map_idx(idx, map_lay[layer])], feat);
++                }
++            }
++            """
++        ).substitute(),
++        name="sum_kernel",
++    )
++    return sum_kernel
++
++
++def class_average_kernel(
++    width, height, alpha,
++):
++    class_average_kernel = cp.ElementwiseKernel(
++        in_params="raw V newmap, raw W pcl_chan, raw W map_lay, raw W pcl_channels, raw U new_elmap",
++        out_params="raw U map",
++        preamble=string.Template(
++            """
++            __device__ int get_map_idx(int idx, int layer_n) {
++                const int layer = ${width} * ${height};
++                return layer * layer_n + idx;
++            }
++            """
++        ).substitute(width=width, height=height),
++        operation=string.Template(
++            """
++            U id = floorf(i/pcl_channels[1]);
++            int layer = i % pcl_channels[1];
++            U cnt = new_elmap[get_map_idx(id, 2)];
++            if (cnt>0){
++                U prev_val = map[get_map_idx(id,  map_lay[layer])];
++                // Zero is a measured class probability; NaN alone means unobserved.
++                if (isnan(prev_val)){
++                    U val = newmap[get_map_idx(id, map_lay[layer])]/(1*cnt);
++                    map[get_map_idx(id,  map_lay[layer])] = val;
++                }
++                else{
++                    U val = ${alpha} *prev_val + (1-${alpha}) * newmap[get_map_idx(id, map_lay[layer])]/(cnt);
++                    map[get_map_idx(id,  map_lay[layer])] = val;
++                }
++            }
++            """
++        ).substitute(alpha=alpha,),
++        name="class_average_kernel",
++    )
++    return class_average_kernel
++
++
++class ClassAverage(FusionBase):
++    def __init__(self, params, *args, **kwargs):
++        # super().__init__(fusion_params, *args, **kwargs)
++        # print("Initialize fusion kernel")
++        self.name = "pointcloud_class_average"
++        self.cell_n = params.cell_n
++        self.resolution = params.resolution
++        self.average_weight = params.average_weight
++
++        self.sum_kernel = sum_kernel(self.resolution, self.cell_n, self.cell_n,)
++        self.class_average_kernel = class_average_kernel(self.cell_n, self.cell_n, self.average_weight,)
++
++    def __call__(self, points_all, R, t, pcl_ids, layer_ids, elevation_map, semantic_map, new_map, *args):
++        self.sum_kernel(
++            points_all,
++            R,
++            t,
++            pcl_ids,
++            layer_ids,
++            cp.array([points_all.shape[1], pcl_ids.shape[0]], dtype=cp.int32),
++            semantic_map,
++            new_map,
++            size=(points_all.shape[0] * pcl_ids.shape[0]),
++        )
++        self.class_average_kernel(
++            new_map,
++            pcl_ids,
++            layer_ids,
++            cp.array([points_all.shape[1], pcl_ids.shape[0]], dtype=cp.int32),
++            elevation_map,
++            semantic_map,
++            size=(self.cell_n * self.cell_n * pcl_ids.shape[0]),
++        )
+diff --git a/elevation_mapping_cupy/elevation_mapping_cupy/parameter.py b/elevation_mapping_cupy/elevation_mapping_cupy/parameter.py
+index 059fbb4..41eb967 100644
+--- a/elevation_mapping_cupy/elevation_mapping_cupy/parameter.py
++++ b/elevation_mapping_cupy/elevation_mapping_cupy/parameter.py
+@@ -157,6 +157,7 @@ class Parameter(Serializable):
+     image_channel_fusions: dict = field(default_factory=lambda: {"rgb": "color", "default": "exponential"})  # fusion for image channels
+     data_type: str = np.float32  # data type for the map
+     average_weight: float = 0.5  # weight for the average fusion
++    semantic_height_tolerance: float = 0.15  # distance to already observed terrain, in metres
+ 
+     map_length: float = 8.0  # map's size in m.
+     sensor_noise_factor: float = 0.05  # point's noise is sensor_noise_factor*z^2 (z is distance from sensor).
+diff --git a/elevation_mapping_cupy/scripts/elevation_mapping_node.py b/elevation_mapping_cupy/scripts/elevation_mapping_node.py
+old mode 100644
+new mode 100755

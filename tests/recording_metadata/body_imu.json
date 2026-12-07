@@ -1,0 +1,13 @@
+{
+  "source": "Lite3 body IMU, command 0x010901",
+  "frame": "native body IMU axes",
+  "raw_ms": "uint32 relative counter",
+  "acceleration": "m/s^2 per SDK",
+  "attitude": "degrees per SDK",
+  "gyro_sdk_declared": "deg/s",
+  "gyro_empirical_unit": null,
+  "unit_evidence": null,
+  "extrinsic_status": "uncalibrated",
+  "mapping": "device -> dog RX monotonic -> blackbox monotonic -> CLOCK_REALTIME",
+  "uncertainty": "fit residuals + half RTT + half tick; not measured acquisition accuracy"
+}

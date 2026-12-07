@@ -1,0 +1,333 @@
+--- a/include/nav2_smac_planner/node_lattice.hpp
++++ b/include/nav2_smac_planner/node_lattice.hpp
+@@ -96,6 +96,9 @@
+    * @return Raw orientation in radians
+    */
+   float & getAngleFromBin(const unsigned int & bin_idx);
++
++  // Analytic poses retain a continuous heading between lattice bins.
++  float getAngleFromBin(const float & bin_idx);
+ 
+   /**
+    * @brief Get the angular bin to use from a raw orientation
+--- a/src/node_lattice.cpp
++++ b/src/node_lattice.cpp
+@@ -183,9 +183,25 @@
+   return lattice_metadata.heading_angles[bin_idx];
+ }
+ 
++float LatticeMotionTable::getAngleFromBin(const float & bin_idx)
++{
++  const auto & angles = lattice_metadata.heading_angles;
++  const unsigned int i = static_cast<unsigned int>(std::floor(bin_idx)) % angles.size();
++  const float u = bin_idx - std::floor(bin_idx);
++  const float hi = i + 1 < angles.size() ? angles[i + 1] : 2.0f * M_PI;
++  return angles[i] + u * (hi - angles[i]);
++}
++
+ double LatticeMotionTable::getAngle(const double & theta)
+ {
+-  return getClosestAngularBin(theta);
++  // Search still uses getClosestAngularBin. Only analytic samples use this
++  // invertible continuous heading representation, preserving body orientation.
++  const auto & angles = lattice_metadata.heading_angles;
++  const double a = std::fmod(theta + 2.0 * M_PI, 2.0 * M_PI);
++  const auto upper = std::upper_bound(angles.begin(), angles.end(), a);
++  const unsigned int i = upper == angles.begin() ? 0 : std::distance(angles.begin(), upper) - 1;
++  const double hi = i + 1 < angles.size() ? angles[i + 1] : 2.0 * M_PI;
++  return i + (a - angles[i]) / (hi - angles[i]);
+ }
+ 
+ NodeLattice::NodeLattice(const uint64_t index)
+@@ -489,7 +505,7 @@
+       for (int heading = 0; heading != dim_3_size_int; heading++) {
+         from[0] = x;
+         from[1] = y;
+-        from[2] = motion_table.getAngleFromBin(heading);
++        from[2] = motion_table.getAngleFromBin(static_cast<unsigned int>(heading));
+         motion_heuristic = motion_table.state_space->distance(from(), to());
+         dist_heuristic_lookup_table[index] = motion_heuristic;
+         index++;
+--- a/include/nav2_smac_planner/analytic_expansion.hpp
++++ b/include/nav2_smac_planner/analytic_expansion.hpp
+@@ -56,6 +56,8 @@
+     NodePtr node;
+     Coordinates initial_coords;
+     Coordinates proposed_coords;
++    // Lattice analytic samples are checked directly, without graph-node caches.
++    float sample_cost{0.0f};
+   };
+ 
+   typedef std::vector<AnalyticExpansionNode> AnalyticExpansionNodes;
+--- a/src/analytic_expansion.cpp
++++ b/src/analytic_expansion.cpp
+@@ -1,3 +1,4 @@
++#include <type_traits>
+ // Copyright (c) 2021, Samsung Research America
+ //
+ // Licensed under the Apache License, Version 2.0 (the "License");
+@@ -52,6 +53,15 @@
+   const NodeGetter & getter, int & analytic_iterations,
+   int & closest_distance)
+ {
++  // A direct complete-route candidate can be tried at the start. If blocked,
++  // preserve the lattice search instead of terminating at its first later
++  // feasible partial connection, which can insert unnecessary lateral curves.
++  if constexpr (std::is_same_v<NodeT, NodeLattice>) {
++    if (_search_info.analytic_expansion_start_only && current_node->parent) {
++      return NodePtr(nullptr);
++    }
++  }
++
+   // This must be a valid motion model for analytic expansion to be attempted
+   if (_motion_model == MotionModel::DUBIN || _motion_model == MotionModel::REEDS_SHEPP ||
+     _motion_model == MotionModel::STATE_LATTICE)
+@@ -80,8 +90,16 @@
+     if (analytic_iterations <= 0) {
+       // Reset the counter and try the analytic path expansion
+       analytic_iterations = desired_iterations;
++      // Forward-only lattices retain an admissible pivot-capable heuristic.
++      // Their complete analytic edge uses the same legal motions: rotate in
++      // place, advance along the line, then rotate in place to the goal yaw.
++      auto analytic_state_space = current_node->motion_table.state_space;
++      bool forward_only_analytic = false;
++      if constexpr (std::is_same_v<NodeT, NodeLattice>) {
++        forward_only_analytic = current_node->motion_table.lattice_metadata.forward_only;
++      }
+       AnalyticExpansionNodes analytic_nodes =
+-        getAnalyticPath(current_node, goal_node, getter, current_node->motion_table.state_space);
++        getAnalyticPath(current_node, goal_node, getter, analytic_state_space);
+       if (!analytic_nodes.empty()) {
+         // If we have a valid path, attempt to refine it
+         NodePtr node = current_node;
+@@ -96,7 +114,7 @@
+           {
+             test_node = test_node->parent->parent->parent->parent->parent;
+             refined_analytic_nodes =
+-              getAnalyticPath(test_node, goal_node, getter, test_node->motion_table.state_space);
++              getAnalyticPath(test_node, goal_node, getter, analytic_state_space);
+             if (refined_analytic_nodes.empty()) {
+               break;
+             }
+@@ -122,9 +140,13 @@
+             const float distance = hypotf(
+               expansion[1].proposed_coords.x - expansion[0].proposed_coords.x,
+               expansion[1].proposed_coords.y - expansion[0].proposed_coords.y);
+-            const float & weight = expansion[0].node->motion_table.cost_penalty;
++            const float & weight = node->motion_table.cost_penalty;
+             for (auto iter = expansion.begin(); iter != expansion.end(); ++iter) {
+-              normalized_cost = iter->node->getCost() / 252.0f;
++              if constexpr (std::is_same_v<NodeT, NodeLattice>) {
++                normalized_cost = iter->sample_cost / 252.0f;
++              } else {
++                normalized_cost = iter->node->getCost() / 252.0f;
++              }
+               // Search's Traversal Cost Function
+               score += distance * (1.0 + weight * normalized_cost);
+             }
+@@ -137,7 +159,7 @@
+         const float max_min_turn_rad = 4.0 * min_turn_rad;  // Up to 4x the turning radius
+ 
+         // SE2 produces straight-line paths independent of turning radius, skip refinement
+-        if (node->motion_table.motion_model == MotionModel::OMNI) {
++        if (node->motion_table.motion_model == MotionModel::OMNI || forward_only_analytic) {
+           return setAnalyticPath(node, goal_node, analytic_nodes);
+         }
+ 
+@@ -183,7 +205,13 @@
+   to[1] = goal->pose.y;
+   to[2] = node->motion_table.getAngleFromBin(goal->pose.theta);
+ 
+-  float d = state_space->distance(from(), to());
++  bool forward_pivot_path = false;
++  if constexpr (std::is_same_v<NodeT, NodeLattice>) {
++    forward_pivot_path = node->motion_table.lattice_metadata.forward_only;
++  }
++  const double line_yaw = std::atan2(to[1] - from[1], to[0] - from[0]);
++  float d = forward_pivot_path ? std::hypot(to[0] - from[0], to[1] - from[1]) :
++    state_space->distance(from(), to());
+ 
+   // A move of sqrt(2) is guaranteed to be in a new cell
+   static const float sqrt_2 = sqrtf(2.0f);
+@@ -197,6 +225,11 @@
+   }
+ 
+   unsigned int num_intervals = static_cast<unsigned int>(std::floor(d / sqrt_2));
++  if constexpr (std::is_same_v<NodeT, NodeLattice>) {
++    // d is in cells. Match the dense supplied lattice primitives in metres.
++    const double step_cells = 0.025 / _collision_checker->getCostmap()->getResolution();
++    num_intervals = static_cast<unsigned int>(std::ceil(d / step_cells));
++  }
+ 
+   AnalyticExpansionNodes possible_nodes;
+   // When "from" and "to" are zero or one cell away,
+@@ -215,14 +248,66 @@
+   std::vector<float> node_costs;
+   node_costs.reserve(num_intervals);
+ 
++  // Every in-place turn is swept at <= 0.02 rad, including both endpoints.
++  // A turn does not become a translating segment or a holonomic shortcut.
++  auto append_pivot = [&](double x, double y, double start_yaw, double end_yaw) {
++      if constexpr (std::is_same_v<NodeT, NodeLattice>) {
++        const double delta = std::remainder(end_yaw - start_yaw, 2.0 * M_PI);
++        const int count = std::max(1, static_cast<int>(std::ceil(std::abs(delta) / 0.02)));
++        for (int i = 0; i <= count; ++i) {
++          const double yaw = std::fmod(start_yaw + delta * i / count + 2.0 * M_PI, 2.0 * M_PI);
++          const double checker_bin = yaw * _collision_checker->getPrecomputedAngles().size() /
++            (2.0 * M_PI);
++          if (_collision_checker->inCollision(x, y, checker_bin, _traverse_unknown, false)) {
++            failure = true;
++            return;
++          }
++          Coordinates coords = {static_cast<float>(x), static_cast<float>(y),
++            static_cast<float>(node->motion_table.getAngle(yaw))};
++          NodePtr sample_node = nullptr;
++          possible_nodes.emplace_back(sample_node, node->pose, coords);
++          possible_nodes.back().sample_cost = _collision_checker->getCost();
++          node_costs.emplace_back(_collision_checker->getCost());
++        }
++      }
++    };
++  if (forward_pivot_path) {
++    append_pivot(from[0], from[1], from[2], line_yaw);
++  }
++
+   // Check intermediary poses (non-goal, non-start)
+-  for (float i = 1; i <= num_intervals; i++) {
+-    state_space->interpolate(from(), to(), i / num_intervals, s());
+-    reals = s.reals();
++  for (float i = 1; i <= num_intervals && !failure; i++) {
++    if (forward_pivot_path) {
++      const double u = i / num_intervals;
++      reals = {from[0] + u * (to[0] - from[0]), from[1] + u * (to[1] - from[1]), line_yaw};
++    } else {
++      state_space->interpolate(from(), to(), i / num_intervals, s());
++      reals = s.reals();
++    }
+     // Make sure in range [0, 2PI)
+     theta = (reals[2] < 0.0) ? (reals[2] + 2.0 * M_PI) : reals[2];
+     theta = (theta > 2.0 * M_PI) ? (theta - 2.0 * M_PI) : theta;
+     angle = node->motion_table.getAngle(theta);
++
++    if constexpr (std::is_same_v<NodeT, NodeLattice>) {
++      // Every analytic pose has a new continuous position and heading. The
++      // validity cached for a previous pose in the same cell is not applicable.
++      const double checker_bin = theta * _collision_checker->getPrecomputedAngles().size() /
++        (2.0 * M_PI);
++      if (_collision_checker->inCollision(
++          reals[0], reals[1], checker_bin, _traverse_unknown, false))
++      {
++        failure = true;
++        break;
++      }
++      Coordinates initial = node->pose;
++      proposed_coordinates = {static_cast<float>(reals[0]), static_cast<float>(reals[1]), angle};
++      NodePtr sample_node = nullptr;
++      possible_nodes.emplace_back(sample_node, initial, proposed_coordinates);
++      possible_nodes.back().sample_cost = _collision_checker->getCost();
++      node_costs.emplace_back(_collision_checker->getCost());
++      continue;
++    }
+ 
+     // Turn the pose into a node, and check if it is valid
+     index = NodeT::getIndex(
+@@ -252,6 +337,10 @@
+     }
+   }
+ 
++  if (forward_pivot_path && !failure) {
++    append_pivot(to[0], to[1], line_yaw, to[2]);
++  }
++
+   if (!failure) {
+     // We found 'a' valid expansion. Now to tell if its a quality option...
+     const float max_cost = _search_info.analytic_expansion_max_cost;
+@@ -286,9 +375,10 @@
+   }
+ 
+   // Reset to initial poses to not impact future searches
+-  for (const auto & node_pose : possible_nodes) {
+-    const auto & n = node_pose.node;
+-    n->setPose(node_pose.initial_coords);
++  if constexpr (!std::is_same_v<NodeT, NodeLattice>) {
++    for (const auto & node_pose : possible_nodes) {
++      node_pose.node->setPose(node_pose.initial_coords);
++    }
+   }
+ 
+   if (failure) {
+@@ -307,6 +397,23 @@
+   _detached_nodes.clear();
+   // Legitimate final path - set the parent relationships, states, and poses
+   NodePtr prev = node;
++  if constexpr (std::is_same_v<NodeT, NodeLattice>) {
++    // Preserve all dense samples, including multiple poses within one cell.
++    // They belong to the accepted analytic edge, not the A* node cache.
++    for (const auto & sample : expanded_nodes) {
++      _detached_nodes.push_back(std::make_unique<NodeT>(-1));
++      auto n = _detached_nodes.back().get();
++      n->parent = prev;
++      n->pose = sample.proposed_coords;
++      n->setMotionPrimitive(nullptr);
++      n->visited();
++      prev = n;
++    }
++    goal_node->parent = prev;
++    cleanNode(goal_node);
++    goal_node->visited();
++    return goal_node;
++  }
+   for (const auto & node_pose : expanded_nodes) {
+     auto n = node_pose.node;
+     cleanNode(n);
+--- a/include/nav2_smac_planner/types.hpp
++++ b/include/nav2_smac_planner/types.hpp
+@@ -45,6 +45,7 @@
+   float analytic_expansion_max_length{60.0};
+   float analytic_expansion_max_cost{200.0};
+   bool analytic_expansion_max_cost_override{false};
++  bool analytic_expansion_start_only{false};
+   std::string lattice_filepath;
+   bool cache_obstacle_heuristic{false};
+   bool allow_reverse_expansion{false};
+@@ -169,6 +170,7 @@
+   std::vector<float> heading_angles;
+   unsigned int number_of_trajectories;
+   std::string motion_model;
++  bool forward_only{false};
+ };
+ 
+ /**
+--- a/include/nav2_smac_planner/utils.hpp
++++ b/include/nav2_smac_planner/utils.hpp
+@@ -123,6 +123,7 @@
+   json.at("heading_angles").get_to(lattice_metadata.heading_angles);
+   json.at("number_of_trajectories").get_to(lattice_metadata.number_of_trajectories);
+   json.at("motion_model").get_to(lattice_metadata.motion_model);
++  lattice_metadata.forward_only = json.value("forward_only", false);
+ }
+ 
+ /**
+--- a/src/smac_planner_lattice.cpp
++++ b/src/smac_planner_lattice.cpp
+@@ -62,6 +62,10 @@
+ 
+   // General planner params
+   double analytic_expansion_max_length_m;
++  nav2_util::declare_parameter_if_not_declared(
++    node, name + ".analytic_expansion_start_only", rclcpp::ParameterValue(false));
++  node->get_parameter(name + ".analytic_expansion_start_only",
++    _search_info.analytic_expansion_start_only);
+   bool smooth_path;
+ 
+   nav2_util::declare_parameter_if_not_declared(
+@@ -606,6 +610,9 @@
+         } else {
+           _smoother.reset();
+         }
++      } else if (name == _name + ".analytic_expansion_start_only") {
++        _search_info.analytic_expansion_start_only = parameter.as_bool();
++        reinit_a_star = true;
+       } else if (name == _name + ".analytic_expansion_max_cost_override") {
+         _search_info.analytic_expansion_max_cost_override = parameter.as_bool();
+         reinit_a_star = true;

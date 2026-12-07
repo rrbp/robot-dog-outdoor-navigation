@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.16)
+project(stop_native)
+find_package(ament_cmake REQUIRED)
+find_package(nav2_costmap_2d REQUIRED)
+add_executable(stop_native stop_native.cpp)
+target_compile_features(stop_native PRIVATE cxx_std_17)
+ament_target_dependencies(stop_native nav2_costmap_2d)

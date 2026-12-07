@@ -1,0 +1,35 @@
+<root BTCPP_format="4" main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <Sequence name="NavigateRoot">
+      <Script code="force_replan := true"/>
+      <RecoveryNode number_of_retries="3" name="NavigateRecovery">
+        <PipelineSequence name="NavigateWithReplanning">
+          <RateController hz="1.0" name="RateControllerComputePathToPose">
+            <Fallback name="RetainOrReplanPath">
+              <ReactiveSequence name="CheckIfPathStillValid">
+                <Inverter>
+                  <GlobalUpdatedGoal/>
+                </Inverter>
+                <ScriptCondition code="force_replan == false"/>
+                <IsPathValid path="{path}" server_timeout="1000"/>
+              </ReactiveSequence>
+              <Sequence name="ComputeAndSmoothPath">
+                <ReportPhase phase="PLANNING" goal="{goal}"/>
+                <ComputePathToPose goal="{goal}" path="{raw_path}" planner_id="GridBased" error_code_id="{compute_path_error_code}"/>
+                <SmoothPath unsmoothed_path="{raw_path}" smoothed_path="{path}" smoother_id="route_smoother" error_code_id="{smoother_error_code}"/>
+                <Script code="force_replan := false"/>
+                <ReportPhase phase="FOLLOWING" goal="{goal}"/>
+              </Sequence>
+            </Fallback>
+          </RateController>
+          <FollowPath path="{path}" controller_id="FollowPath" error_code_id="{follow_path_error_code}"/>
+        </PipelineSequence>
+        <Sequence name="WaitAndReplanRecovery">
+          <ReportPhase phase="RECOVERING" goal="{goal}"/>
+          <Script code="force_replan := true"/>
+          <Wait wait_duration="1.5"/>
+        </Sequence>
+      </RecoveryNode>
+    </Sequence>
+  </BehaviorTree>
+</root>

@@ -1,0 +1,119 @@
+--- a/include/IMU_Processing.h
++++ b/include/IMU_Processing.h
+@@ -47,8 +47,8 @@
+   void disable_gravity_est();
+   void disable_bias_est();
+   void disable_exposure_est();
+-  void Process2(LidarMeasureGroup &lidar_meas, StatesGroup &stat, PointCloudXYZI::Ptr cur_pcl_un_);
+-  void UndistortPcl(LidarMeasureGroup &lidar_meas, StatesGroup &state_inout, PointCloudXYZI &pcl_out);
++  void Process2(LidarMeasureGroup &lidar_meas, StatesGroup &stat, PointCloudXYZI::Ptr cur_pcl_un_, SLAM_MODE slam_mode);
++  void UndistortPcl(LidarMeasureGroup &lidar_meas, StatesGroup &state_inout, PointCloudXYZI &pcl_out, SLAM_MODE slam_mode);
+ 
+   ofstream fout_imu;
+   bool file_logs_en = false;
+@@ -90,4 +90,4 @@
+   bool exposure_estimate_en = true;
+ };
+ typedef std::shared_ptr<ImuProcess> ImuProcessPtr;
+-#endif
+\ No newline at end of file
++#endif
+--- a/src/IMU_Processing.cpp
++++ b/src/IMU_Processing.cpp
+@@ -237,7 +237,7 @@
+ }
+ 
+ 
+-void ImuProcess::UndistortPcl(LidarMeasureGroup &lidar_meas, StatesGroup &state_inout, PointCloudXYZI &pcl_out)
++void ImuProcess::UndistortPcl(LidarMeasureGroup &lidar_meas, StatesGroup &state_inout, PointCloudXYZI &pcl_out, SLAM_MODE slam_mode)
+ {
+   double t0 = omp_get_wtime();
+   pcl_out.clear();
+@@ -495,10 +495,13 @@
+    * update ***/
+   if (lidar_meas.lio_vio_flg == LIO)
+   {
+-    auto it_pcl = pcl_wait_proc.points.end() - 1;
++    // ONLY_LIO curvature is in milliseconds from scan start; LIVO already rebases its points.
++    const double point_origin_offset = slam_mode == ONLY_LIO ? lidar_meas.lidar_frame_beg_time - prop_beg_time : 0.0;
++    auto it_pcl = pcl_wait_proc.points.rbegin();
++    const auto pcl_end = pcl_wait_proc.points.rend();
+     M3D extR_Ri(Lid_rot_to_IMU.transpose() * state_inout.rot_end.transpose());
+     V3D exrR_extT(Lid_rot_to_IMU.transpose() * Lid_offset_to_IMU);
+-    for (auto it_kp = IMUpose.end() - 1; it_kp != IMUpose.begin(); it_kp--)
++    for (auto it_kp = IMUpose.end() - 1; it_kp != IMUpose.begin() && it_pcl != pcl_end; it_kp--)
+     {
+       auto head = it_kp - 1;
+       auto tail = it_kp;
+@@ -509,13 +512,10 @@
+       pos_imu << VEC_FROM_ARRAY(head->pos);
+       angvel_avr << VEC_FROM_ARRAY(head->gyr);
+ 
+-      // printf("head->offset_time: %lf \n", head->offset_time);
+-      // printf("it_pcl->curvature: %lf pt dt: %lf \n", it_pcl->curvature,
+-      // it_pcl->curvature / double(1000) - head->offset_time);
+-
+-      for (; it_pcl->curvature / double(1000) > head->offset_time; it_pcl--)
++      for (; it_pcl != pcl_end; ++it_pcl)
+       {
+-        dt = it_pcl->curvature / double(1000) - head->offset_time;
++        dt = it_pcl->curvature / 1000.0 + point_origin_offset - head->offset_time;
++        if (dt <= 0.0) break;
+ 
+         /* Transform to the 'end' frame */
+         M3D R_i(R_imu * Exp(angvel_avr, dt));
+@@ -531,8 +531,6 @@
+         it_pcl->x = P_compensate(0);
+         it_pcl->y = P_compensate(1);
+         it_pcl->z = P_compensate(2);
+-
+-        if (it_pcl == pcl_wait_proc.points.begin()) break;
+       }
+     }
+     pcl_out = pcl_wait_proc;
+@@ -542,7 +540,7 @@
+   // printf("[ IMU ] time forward: %lf, backward: %lf.\n", t1 - t0, omp_get_wtime() - t1);
+ }
+ 
+-void ImuProcess::Process2(LidarMeasureGroup &lidar_meas, StatesGroup &stat, PointCloudXYZI::Ptr cur_pcl_un_)
++void ImuProcess::Process2(LidarMeasureGroup &lidar_meas, StatesGroup &stat, PointCloudXYZI::Ptr cur_pcl_un_, SLAM_MODE slam_mode)
+ {
+   double t1, t2, t3;
+   t1 = omp_get_wtime();
+@@ -558,7 +556,6 @@
+   if (imu_need_init)
+   {
+     double pcl_end_time = lidar_meas.lio_vio_flg == LIO ? meas.lio_time : meas.vio_time;
+-    // lidar_meas.last_lio_update_time = pcl_end_time;
+ 
+     if (meas.imu.empty()) { return; };
+     /// The very first lidar frame
+@@ -571,6 +568,7 @@
+     if (init_iter_num > MAX_INI_COUNT)
+     {
+       // cov_acc *= pow(G_m_s2 / mean_acc.norm(), 2);
++      last_prop_end_time = pcl_end_time;
+       imu_need_init = false;
+       RCLCPP_INFO(rclcpp::get_logger(""), "IMU Initials: Gravity: %.4f %.4f %.4f %.4f; acc covarience: "
+                "%.8f %.8f %.8f; gry covarience: %.8f %.8f %.8f \n",
+@@ -585,6 +583,6 @@
+     return;
+   }
+ 
+-  UndistortPcl(lidar_meas, stat, *cur_pcl_un_);
++  UndistortPcl(lidar_meas, stat, *cur_pcl_un_, slam_mode);
+   // cout << "[ IMU ] undistorted point num: " << cur_pcl_un_->size() << endl;
+-}
+\ No newline at end of file
++}
+--- a/src/LIVMapper.cpp
++++ b/src/LIVMapper.cpp
+@@ -351,7 +351,7 @@
+ {
+   // double t0 = omp_get_wtime();
+ 
+-  p_imu->Process2(LidarMeasures, _state, feats_undistort);
++  p_imu->Process2(LidarMeasures, _state, feats_undistort, slam_mode_);
+ 
+   if (gravity_align_en) gravityAlignment();
+ 

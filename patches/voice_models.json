@@ -1,0 +1,98 @@
+{
+  "cosyvoice_model": "FunAudioLLM/Fun-CosyVoice3-0.5B-2512",
+  "cosyvoice_source": "ModelScope",
+  "cosyvoice_revision": "9f9c56f2514700ef79d64fd0afb693e0d672373b",
+  "cosyvoice_files": [
+    "cosyvoice3.yaml",
+    "llm.pt",
+    "flow.pt",
+    "hift.pt",
+    "campplus.onnx",
+    "speech_tokenizer_v3.onnx",
+    "CosyVoice-BlankEN/config.json",
+    "CosyVoice-BlankEN/generation_config.json",
+    "CosyVoice-BlankEN/merges.txt",
+    "CosyVoice-BlankEN/model.safetensors",
+    "CosyVoice-BlankEN/tokenizer_config.json",
+    "CosyVoice-BlankEN/vocab.json",
+    "README.md"
+  ],
+  "zipformer": "sherpa-onnx-streaming-zipformer-small-bilingual-zh-en-2023-02-16",
+  "downloads": [
+    {
+      "url": "https://modelscope.cn/api/v1/models/FunAudioLLM/Fun-CosyVoice3-0.5B-2512/repo?Revision=9f9c56f2514700ef79d64fd0afb693e0d672373b&FilePath=cosyvoice3.yaml",
+      "path": "models\\voice\\Fun-CosyVoice3-0.5B-2512\\cosyvoice3.yaml",
+      "bytes": 6934
+    },
+    {
+      "url": "https://modelscope.cn/api/v1/models/FunAudioLLM/Fun-CosyVoice3-0.5B-2512/repo?Revision=9f9c56f2514700ef79d64fd0afb693e0d672373b&FilePath=llm.pt",
+      "path": "models\\voice\\Fun-CosyVoice3-0.5B-2512\\llm.pt",
+      "bytes": 2024669519
+    },
+    {
+      "url": "https://modelscope.cn/api/v1/models/FunAudioLLM/Fun-CosyVoice3-0.5B-2512/repo?Revision=9f9c56f2514700ef79d64fd0afb693e0d672373b&FilePath=flow.pt",
+      "path": "models\\voice\\Fun-CosyVoice3-0.5B-2512\\flow.pt",
+      "bytes": 1329116148
+    },
+    {
+      "url": "https://modelscope.cn/api/v1/models/FunAudioLLM/Fun-CosyVoice3-0.5B-2512/repo?Revision=9f9c56f2514700ef79d64fd0afb693e0d672373b&FilePath=hift.pt",
+      "path": "models\\voice\\Fun-CosyVoice3-0.5B-2512\\hift.pt",
+      "bytes": 83202622
+    },
+    {
+      "url": "https://modelscope.cn/api/v1/models/FunAudioLLM/Fun-CosyVoice3-0.5B-2512/repo?Revision=9f9c56f2514700ef79d64fd0afb693e0d672373b&FilePath=campplus.onnx",
+      "path": "models\\voice\\Fun-CosyVoice3-0.5B-2512\\campplus.onnx",
+      "bytes": 28303423
+    },
+    {
+      "url": "https://modelscope.cn/api/v1/models/FunAudioLLM/Fun-CosyVoice3-0.5B-2512/repo?Revision=9f9c56f2514700ef79d64fd0afb693e0d672373b&FilePath=speech_tokenizer_v3.onnx",
+      "path": "models\\voice\\Fun-CosyVoice3-0.5B-2512\\speech_tokenizer_v3.onnx",
+      "bytes": 969451503
+    },
+    {
+      "url": "https://modelscope.cn/api/v1/models/FunAudioLLM/Fun-CosyVoice3-0.5B-2512/repo?Revision=9f9c56f2514700ef79d64fd0afb693e0d672373b&FilePath=CosyVoice-BlankEN%2Fconfig.json",
+      "path": "models\\voice\\Fun-CosyVoice3-0.5B-2512\\CosyVoice-BlankEN\\config.json",
+      "bytes": 659
+    },
+    {
+      "url": "https://modelscope.cn/api/v1/models/FunAudioLLM/Fun-CosyVoice3-0.5B-2512/repo?Revision=9f9c56f2514700ef79d64fd0afb693e0d672373b&FilePath=CosyVoice-BlankEN%2Fgeneration_config.json",
+      "path": "models\\voice\\Fun-CosyVoice3-0.5B-2512\\CosyVoice-BlankEN\\generation_config.json",
+      "bytes": 242
+    },
+    {
+      "url": "https://modelscope.cn/api/v1/models/FunAudioLLM/Fun-CosyVoice3-0.5B-2512/repo?Revision=9f9c56f2514700ef79d64fd0afb693e0d672373b&FilePath=CosyVoice-BlankEN%2Fmerges.txt",
+      "path": "models\\voice\\Fun-CosyVoice3-0.5B-2512\\CosyVoice-BlankEN\\merges.txt",
+      "bytes": 1402109
+    },
+    {
+      "url": "https://modelscope.cn/api/v1/models/FunAudioLLM/Fun-CosyVoice3-0.5B-2512/repo?Revision=9f9c56f2514700ef79d64fd0afb693e0d672373b&FilePath=CosyVoice-BlankEN%2Fmodel.safetensors",
+      "path": "models\\voice\\Fun-CosyVoice3-0.5B-2512\\CosyVoice-BlankEN\\model.safetensors",
+      "bytes": 988097824
+    },
+    {
+      "url": "https://modelscope.cn/api/v1/models/FunAudioLLM/Fun-CosyVoice3-0.5B-2512/repo?Revision=9f9c56f2514700ef79d64fd0afb693e0d672373b&FilePath=CosyVoice-BlankEN%2Ftokenizer_config.json",
+      "path": "models\\voice\\Fun-CosyVoice3-0.5B-2512\\CosyVoice-BlankEN\\tokenizer_config.json",
+      "bytes": 1287
+    },
+    {
+      "url": "https://modelscope.cn/api/v1/models/FunAudioLLM/Fun-CosyVoice3-0.5B-2512/repo?Revision=9f9c56f2514700ef79d64fd0afb693e0d672373b&FilePath=CosyVoice-BlankEN%2Fvocab.json",
+      "path": "models\\voice\\Fun-CosyVoice3-0.5B-2512\\CosyVoice-BlankEN\\vocab.json",
+      "bytes": 2776833
+    },
+    {
+      "url": "https://modelscope.cn/api/v1/models/FunAudioLLM/Fun-CosyVoice3-0.5B-2512/repo?Revision=9f9c56f2514700ef79d64fd0afb693e0d672373b&FilePath=README.md",
+      "path": "models\\voice\\Fun-CosyVoice3-0.5B-2512\\README.md",
+      "bytes": 11364
+    },
+    {
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-small-bilingual-zh-en-2023-02-16.tar.bz2",
+      "path": "downloads\\voice\\sherpa-onnx-streaming-zipformer-small-bilingual-zh-en-2023-02-16.tar.bz2",
+      "bytes": 458187351
+    },
+    {
+      "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx",
+      "path": "models\\voice\\silero_vad.onnx",
+      "bytes": 643854
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+<library path="lateral_damping_critic">
+  <class type="mppi::critics::LateralDampingCritic" base_class_type="mppi::critics::CriticFunction">
+    <description>Response-delay-aware lateral position and velocity scoring.</description>
+  </class>
+</library>

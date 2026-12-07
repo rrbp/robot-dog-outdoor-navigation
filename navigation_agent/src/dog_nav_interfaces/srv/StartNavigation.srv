@@ -1,0 +1,14 @@
+string REJECT_UNKNOWN_PLACE="UNKNOWN_PLACE"
+string REJECT_LOCALIZATION_NOT_OK="LOCALIZATION_NOT_OK"
+string REJECT_TASK_ALREADY_ACTIVE="TASK_ALREADY_ACTIVE"
+string REJECT_GRAPH_NOT_LOADED="GRAPH_NOT_LOADED"
+string REJECT_ALREADY_THERE="ALREADY_THERE"
+string REJECT_BASE_NOT_READY="BASE_NOT_READY"   # base bridge not armed / robot not ready (robot only)
+
+string place_id
+---
+string REJECT_MAP_NOT_LOADED="MAP_NOT_LOADED"
+string REJECT_TARGET_NOT_READY="TARGET_NOT_READY"
+bool accepted
+string task_id
+string reject_reason            # one of REJECT_*, empty when accepted

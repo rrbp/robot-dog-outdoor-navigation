@@ -1,0 +1,13 @@
+# 这不是可运行标定。复制为extrinsics.yaml后，由tests估计结果填入相机值与provenance。
+# p_parent = R(quaternion) * p_child + translation；translation单位m，quaternion顺序x,y,z,w。
+transforms:
+  - parent: base_link
+    child: lidar
+    translation: [0.10011, 0.0, 0.09874]
+    quaternion: [0.0, 0.0, 0.7071067811865476, 0.7071067811865476]
+    provenance: nominal CAD mounting; body IMU box-centre proxy; not sensing-centre calibration
+  - parent: base_link
+    child: camera_color_optical_frame
+    translation: null
+    quaternion: null
+    provenance: pending saved-data geometric estimate and held-out review

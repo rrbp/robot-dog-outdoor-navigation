@@ -1,0 +1,14 @@
+--- a/src/node_lattice.cpp
++++ b/src/node_lattice.cpp
+@@ -226,8 +226,9 @@
+   MotionPrimitive * motion_primitive,
+   bool is_backwards)
+ {
+-  // Already found, we can return the result
+-  if (!std::isnan(_cell_cost)) {
++  // Endpoint validity cannot stand in for a different incoming primitive:
++  // each transition has its own swept body footprint and obstacle costs.
++  if (!motion_primitive && !std::isnan(_cell_cost)) {
+     return _is_node_valid;
+   }
+ 

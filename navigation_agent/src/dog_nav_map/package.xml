@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>dog_nav_map</name>
+  <version>0.1.0</version>
+  <description>Map package loading and validation for the robot-dog navigation agent</description>
+  <maintainer email="zhaolab@example.com">zhaolab</maintainer>
+  <license>Proprietary</license>
+
+  <exec_depend>python3-yaml</exec_depend>
+
+  <export>
+    <build_type>ament_python</build_type>
+  </export>
+</package>

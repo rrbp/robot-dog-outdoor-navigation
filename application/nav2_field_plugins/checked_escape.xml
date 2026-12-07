@@ -1,0 +1,1 @@
+<library path="checked_escape"><class type="outdoor_navigation::CheckedEscape" base_class_type="nav2_core::Behavior"><description>Short straight escape with two-map, solid-footprint sweep.</description></class></library>

@@ -1,0 +1,15 @@
+--- a/tests/run_lio_replay.sh
++++ b/tests/run_lio_replay.sh
+@@ -1,8 +1,11 @@
+ #!/usr/bin/env bash
+-set -euo pipefail
++set -eo pipefail
+ cd /home/zhaolab/outdoor_navigation
++# ROS setup scripts intentionally inspect optional, potentially unset variables.
++set +u
+ source /opt/ros/jazzy/setup.bash
+ source install/setup.bash
++set -u
+ export ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-73} ROS_LOCALHOST_ONLY=1
+ export OMP_NUM_THREADS=${OMP_NUM_THREADS:-4}
+ export LIO_DATASET=${LIO_DATASET:-/home/zhaolab/Data/benchmark_data/20261113_104031_698724_outdoor_walk}

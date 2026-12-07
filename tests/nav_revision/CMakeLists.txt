@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.16)
+project(nav_revision_checks)
+find_package(ament_cmake REQUIRED)
+find_package(nav2_smac_planner REQUIRED)
+find_package(nav2_costmap_2d REQUIRED)
+add_executable(planner planner.cpp)
+ament_target_dependencies(planner nav2_smac_planner nav2_costmap_2d)

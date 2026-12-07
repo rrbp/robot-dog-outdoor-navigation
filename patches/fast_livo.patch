@@ -1,0 +1,1645 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 3105ff1..f167887 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -4,7 +4,7 @@ project(fast_livo)
+ set(CMAKE_BUILD_TYPE "Release")
+ message(STATUS "Build Type: ${CMAKE_BUILD_TYPE}")
+ 
+-set(CMAKE_CXX_STANDARD 17)
++set(CMAKE_CXX_STANDARD 20)
+ set(CMAKE_CXX_STANDARD_REQUIRED ON)
+ set(CMAKE_CXX_EXTENSIONS OFF)
+ 
+@@ -99,7 +99,6 @@ find_package(PCL REQUIRED)
+ find_package(OpenCV REQUIRED)
+ find_package(Sophus REQUIRED)
+ find_package(Boost REQUIRED COMPONENTS thread)
+-find_package(zephyr_msgs REQUIRED)
+ 
+ # Include directories for dependencies
+ include_directories(
+@@ -126,7 +125,6 @@ set(dependencies
+   pcl_ros
+   pcl_conversions
+   tf2_ros
+-  zephyr_msgs
+ )
+ 
+ set(COMMON_DEPENDENCIES OpenMP::OpenMP_CXX)
+@@ -203,7 +201,6 @@ ament_export_dependencies(
+   pcl_ros
+   pcl_conversions
+   tf2_ros
+-  zephyr_msgs
+   Eigen3
+   PCL
+   OpenCV 
+diff --git a/config/jt128_lio.yaml b/config/jt128_lio.yaml
+new file mode 100644
+index 0000000..0cc53b6
+--- /dev/null
++++ b/config/jt128_lio.yaml
+@@ -0,0 +1,73 @@
++# JT128 + body IMU, LIO-only. Visual state estimation is disabled.
++# I <- L follows scripts/live/fast_livo_current.yaml: nominal yaw +90 degrees,
++# IMU-box-centre proxy translation. This is NOT a measured dynamic calibration.
++# base_link is located at that IMU origin and uses body forward/left/up axes.
++/**:
++  ros__parameters:
++    common:
++      lid_topic: /sensors/lidar/points
++      imu_topic: /sensors/imu/data
++      img_en: 0
++      lidar_en: 1
++      ros_driver_bug_fix: false
++    extrin_calib:
++      extrinsic_T: [0.10011, 0.0, 0.09874]
++      extrinsic_R: [0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
++    time_offset:
++      imu_time_offset: 0.0
++    preprocess:
++      lidar_type: 7  # JT128: timestamp=float64 absolute UTC seconds, ring=uint16
++      scan_line: 128
++      scan_rate: 10
++      point_filter_num: 4
++      # Raw-LiDAR z AND elevation; crop after scan synchronization, before deskew.
++      high_crop_enabled: true
++      high_crop_min_z: 8.0
++      high_crop_min_elevation_deg: 30.0
++      filter_size_surf: 0.1
++      adaptive_enabled: true
++      adaptive_target_points_per_second: 60000.0
++      adaptive_max_leaf: 0.5
++      blind: 0.5
++      feature_extract_enabled: false
++    imu:
++      imu_en: true
++      imu_int_frame: 500  # Upstream counts IMU samples; ~2.5 s at recorded 200 Hz.
++      gravity_est_en: true
++      ba_bg_est_en: true
++      acc_cov: 0.01
++      gyr_cov: 0.01
++    vio:
++      exposure_estimate_en: false
++    lio:
++      max_iterations: 3
++      dept_err: 0.02
++      beam_err: 0.05
++      min_eigen_value: 0.0025
++      voxel_size: 0.5
++      max_layer: 2
++      max_points_num: 50
++      layer_init_num: [5, 5, 5, 5, 5]
++    local_map:
++      map_sliding_en: true
++      # Frame-end root-voxel eviction replaces the native spatial sweep.
++      lru_enabled: true
++      lru_capacity: 60000
++      half_map_size: 100  # voxel indices; 100 * 0.5 m = 50 m half-width
++      sliding_thresh: 8.0
++    uav:
++      imu_rate_odom: false
++      gravity_align_en: true
++    publish:
++      dense_map_en: true
++      path_en: false  # Avoid accumulating an unbounded full-session path.
++      pub_effect_point_en: false
++      pub_plane_en: false
++    debug:
++      file_logs_en: false
++    evo:
++      pose_output_en: false
++    pcd_save:
++      pcd_save_en: false
++      colmap_output_en: false
++      interval: -1
+diff --git a/include/IMU_Processing.h b/include/IMU_Processing.h
+index 2a045fa..0c10510 100644
+--- a/include/IMU_Processing.h
++++ b/include/IMU_Processing.h
+@@ -47,10 +47,11 @@ public:
+   void disable_gravity_est();
+   void disable_bias_est();
+   void disable_exposure_est();
+-  void Process2(LidarMeasureGroup &lidar_meas, StatesGroup &stat, PointCloudXYZI::Ptr cur_pcl_un_);
+-  void UndistortPcl(LidarMeasureGroup &lidar_meas, StatesGroup &state_inout, PointCloudXYZI &pcl_out);
++  void Process2(LidarMeasureGroup &lidar_meas, StatesGroup &stat, PointCloudXYZI::Ptr cur_pcl_un_, SLAM_MODE slam_mode);
++  void UndistortPcl(LidarMeasureGroup &lidar_meas, StatesGroup &state_inout, PointCloudXYZI &pcl_out, SLAM_MODE slam_mode);
+ 
+   ofstream fout_imu;
++  bool file_logs_en = false;
+   double IMU_mean_acc_norm;
+   V3D unbiased_gyr;
+ 
+@@ -89,4 +90,4 @@ private:
+   bool exposure_estimate_en = true;
+ };
+ typedef std::shared_ptr<ImuProcess> ImuProcessPtr;
+-#endif
+\ No newline at end of file
++#endif
+diff --git a/include/LIVMapper.h b/include/LIVMapper.h
+index cd9fd52..c9f640b 100644
+--- a/include/LIVMapper.h
++++ b/include/LIVMapper.h
+@@ -32,7 +32,7 @@ class LIVMapper
+ public:
+   LIVMapper(rclcpp::Node::SharedPtr &node, std::string node_name, const rclcpp::NodeOptions & options = rclcpp::NodeOptions());
+   ~LIVMapper();
+-  void initializeSubscribersAndPublishers(rclcpp::Node::SharedPtr &nh, image_transport::ImageTransport &it_);
++  void initializeSubscribersAndPublishers();
+   void initializeComponents(rclcpp::Node::SharedPtr &node);
+   void initializeFiles();
+   void run(rclcpp::Node::SharedPtr &node);
+@@ -52,7 +52,6 @@ public:
+  
+   void RGBpointBodyToWorld(PointType const *const pi, PointType *const po);
+   void standard_pcl_cbk(const sensor_msgs::msg::PointCloud2::ConstSharedPtr &msg);
+-  void livox_pcl_cbk(const zephyr_msgs::msg::CustomMsg::ConstSharedPtr &msg_in);
+   void imu_cbk(const sensor_msgs::msg::Imu::ConstSharedPtr &msg_in);
+   void img_cbk(const sensor_msgs::msg::Image::ConstSharedPtr &msg_in);
+   void publish_img_rgb(const image_transport::Publisher &pubImage, VIOManagerPtr vio_manager);
+@@ -86,6 +85,12 @@ public:
+   double blind_rgb_points = 0.0;
+   double last_timestamp_lidar = -1.0, last_timestamp_imu = -1.0, last_timestamp_img = -1.0;
+   double filter_size_surf_min = 0;
++  bool adaptive_enabled = false;
++  bool high_crop_enabled = false;
++  double high_crop_min_z = 10.0, high_crop_min_elevation_deg = 30.0;
++  double high_crop_tan_squared = 1.0 / 3.0;
++  double adaptive_target_points_per_second = 60000.0, adaptive_max_leaf = 0.5;
++  double adaptive_leaf = 0.0, adaptive_last_stamp = -1.0;
+   double filter_size_pcd = 0;
+   double _first_lidar_time = 0.0;
+   double match_time = 0, solve_time = 0, solve_const_H_time = 0;
+@@ -110,6 +115,7 @@ public:
+ 
+   bool lidar_pushed = false, imu_en, gravity_est_en, flg_reset = false, ba_bg_est_en = true;
+   bool dense_map_en = false;
++  bool path_en = false, file_logs_en = false;
+   int img_en = 1, imu_int_frame = 3;
+   bool normal_en = true;
+   bool exposure_estimate_en = false;
+@@ -140,6 +146,7 @@ public:
+   PointCloudXYZI::Ptr feats_down_body;
+   PointCloudXYZI::Ptr feats_down_world;
+   PointCloudXYZI::Ptr pcl_w_wait_pub;
++  pcl::PointCloud<pcl::PointXYZI> lio_body_cloud_;
+   PointCloudXYZI::Ptr pcl_wait_pub;
+   PointCloudXYZRGB::Ptr pcl_wait_save;
+   PointCloudXYZI::Ptr pcl_wait_save_intensity;
+@@ -170,6 +177,7 @@ public:
+   rclcpp::Subscription<sensor_msgs::msg::Imu>::SharedPtr sub_imu;
+   rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr sub_img;
+   rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr pubLaserCloudFullRes;
++  rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr pubLaserCloudBody;
+   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr pubNormal;
+   rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr pubSubVisualMap;
+   rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr pubLaserCloudEffect;
+diff --git a/include/common_lib.h b/include/common_lib.h
+index 674e727..9e0db80 100644
+--- a/include/common_lib.h
++++ b/include/common_lib.h
+@@ -45,7 +45,8 @@ enum LID_TYPE
+   OUST64 = 3,
+   L515 = 4,
+   XT32 = 5,
+-  PANDAR128 = 6
++  PANDAR128 = 6,
++  JT128 = 7
+ };
+ enum SLAM_MODE
+ {
+diff --git a/include/preprocess.h b/include/preprocess.h
+index edd06d5..a7c7516 100644
+--- a/include/preprocess.h
++++ b/include/preprocess.h
+@@ -14,7 +14,6 @@ which is included as part of this source code package.
+ #define PREPROCESS_H_
+ 
+ #include "common_lib.h"
+-#include <zephyr_msgs/msg/custom_msg.hpp>
+ #include <pcl_conversions/pcl_conversions.h>
+ 
+ using namespace std;
+@@ -138,7 +137,6 @@ public:
+   Preprocess();
+   ~Preprocess();
+ 
+-  void process(const zephyr_msgs::msg::CustomMsg::SharedPtr &msg, PointCloudXYZI::Ptr &pcl_out);
+   void process(const sensor_msgs::msg::PointCloud2::ConstSharedPtr &msg, PointCloudXYZI::Ptr &pcl_out);
+   void set(bool feat_en, int lid_type, double bld, int pfilt_num);
+ 
+@@ -155,7 +153,7 @@ public:
+   std::shared_ptr<rclcpp::Publisher<sensor_msgs::msg::PointCloud2>> pub_corn;
+ 
+ private:
+-  void avia_handler(const zephyr_msgs::msg::CustomMsg::SharedPtr &msg);
++  void jt128_handler(const sensor_msgs::msg::PointCloud2::ConstSharedPtr &msg);
+   void oust64_handler(const sensor_msgs::msg::PointCloud2::ConstSharedPtr &msg);
+   void velodyne_handler(const sensor_msgs::msg::PointCloud2::ConstSharedPtr &msg);
+   void xt32_handler(const sensor_msgs::msg::PointCloud2::ConstSharedPtr &msg);
+diff --git a/include/voxel_map.h b/include/voxel_map.h
+index 2f28d80..d88a89f 100644
+--- a/include/voxel_map.h
++++ b/include/voxel_map.h
+@@ -17,6 +17,7 @@ which is included as part of this source code package.
+ #include <Eigen/Dense>
+ #include <fstream>
+ #include <math.h>
++#include <list>
+ #include <mutex>
+ #include <omp.h>
+ #include <pcl/common/io.h>
+@@ -49,6 +50,8 @@ typedef struct VoxelMapConfig
+   double sliding_thresh;
+   bool map_sliding_en;
+   int half_map_size;
++  bool lru_enabled;
++  int lru_capacity;
+ } VoxelMapConfig;
+ 
+ typedef struct PointToPlane
+@@ -193,6 +196,10 @@ public:
+   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr voxel_map_pub_;
+   std::unordered_map<VOXEL_LOCATION, VoxelOctoTree *> voxel_map_;
+ 
++  size_t map_roots_before_ = 0, map_roots_after_ = 0;
++  size_t map_visited_ = 0, map_erased_ = 0;
++  double map_cleanup_ms_ = 0;
++
+   PointCloudXYZI::Ptr feats_undistort_;
+   PointCloudXYZI::Ptr feats_down_body_;
+   PointCloudXYZI::Ptr feats_down_world_;
+@@ -246,6 +253,16 @@ public:
+   void clearMemOutOfMap(const int& x_max,const int& x_min,const int& y_max,const int& y_min,const int& z_max,const int& z_min );
+ 
+ private:
++  pcl::PointCloud<pcl::PointXYZI>::Ptr world_lidar_{new pcl::PointCloud<pcl::PointXYZI>};
++  Eigen::Matrix<double, Eigen::Dynamic, 6> Hsub_buffer_;
++  Eigen::Matrix<double, 6, Eigen::Dynamic> Hsub_T_R_inv_buffer_;
++  Eigen::VectorXd meas_vec_buffer_;
++  std::vector<PointToPlane> all_ptpl_list_;
++  std::vector<bool> useful_ptpl_;
++
++  std::list<VOXEL_LOCATION> lru_order_;
++  std::unordered_map<VOXEL_LOCATION, std::list<VOXEL_LOCATION>::iterator> lru_index_;
++
+   void GetUpdatePlane(const VoxelOctoTree *current_octo, const int pub_max_voxel_layer, std::vector<VoxelPlane> &plane_list);
+ 
+   void pubSinglePlane(visualization_msgs::msg::MarkerArray &plane_pub, const std::string plane_ns, const VoxelPlane &single_plane, const float alpha,
+diff --git a/package.xml b/package.xml
+index 2acbf25..9265b2d 100644
+--- a/package.xml
++++ b/package.xml
+@@ -28,7 +28,6 @@
+   <build_depend>tf2_ros</build_depend>
+   <build_depend>pcl_ros</build_depend>
+   <build_depend>pcl_conversions</build_depend>
+-  <build_depend>zephyr_msgs</build_depend>
+   <build_depend>vikit_common</build_depend>
+   <build_depend>vikit_ros</build_depend>
+   <build_depend>cv_bridge</build_depend>
+diff --git a/scripts/build_jt128_lio.sh b/scripts/build_jt128_lio.sh
+new file mode 100644
+index 0000000..674ffda
+--- /dev/null
++++ b/scripts/build_jt128_lio.sh
+@@ -0,0 +1,7 @@
++#!/usr/bin/env bash
++# Run from this upstream repository inside outdoor_navigation/third_party.
++set -e
++source /opt/ros/jazzy/setup.bash
++cd "$(dirname "$0")/../../.."
++export CMAKE_BUILD_PARALLEL_LEVEL=4
++colcon build --base-paths third_party/fast_livo third_party/rpg_vikit/vikit_common third_party/rpg_vikit/vikit_ros --packages-select vikit_common vikit_ros fast_livo --executor sequential --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF > logs/lio_build.log 2>&1
+diff --git a/src/IMU_Processing.cpp b/src/IMU_Processing.cpp
+index 7985552..30e4bea 100644
+--- a/src/IMU_Processing.cpp
++++ b/src/IMU_Processing.cpp
+@@ -237,7 +237,7 @@ void ImuProcess::Forward_without_imu(LidarMeasureGroup &meas, StatesGroup &state
+ }
+ 
+ 
+-void ImuProcess::UndistortPcl(LidarMeasureGroup &lidar_meas, StatesGroup &state_inout, PointCloudXYZI &pcl_out)
++void ImuProcess::UndistortPcl(LidarMeasureGroup &lidar_meas, StatesGroup &state_inout, PointCloudXYZI &pcl_out, SLAM_MODE slam_mode)
+ {
+   double t0 = omp_get_wtime();
+   pcl_out.clear();
+@@ -346,7 +346,7 @@ void ImuProcess::UndistortPcl(LidarMeasureGroup &lidar_meas, StatesGroup &state_
+       // cout<<"acc_avr: "<<acc_avr.transpose()<<endl;
+ 
+       // #ifdef DEBUG_PRINT
+-      fout_imu << setw(10) << stamp2Sec(head->header.stamp) - first_lidar_time << " " << angvel_avr.transpose() << " " << acc_avr.transpose() << endl;
++      if (file_logs_en) fout_imu << setw(10) << stamp2Sec(head->header.stamp) - first_lidar_time << " " << angvel_avr.transpose() << " " << acc_avr.transpose() << endl;
+       // #endif
+ 
+       // imu_time = stamp2Sec(head->header.stamp) - first_lidar_time;
+@@ -432,7 +432,7 @@ void ImuProcess::UndistortPcl(LidarMeasureGroup &lidar_meas, StatesGroup &state_
+       IMUpose.push_back(set_pose6d(offs_t, acc_imu, angvel_avr, vel_imu, pos_imu, R_imu));
+     }
+ 
+-    // unbiased_gyr = V3D(IMUpose.back().gyr[0], IMUpose.back().gyr[1], IMUpose.back().gyr[2]);
++    unbiased_gyr = angvel_avr;
+     // cout<<"prop end - start: "<<prop_end_time - prop_beg_time<<" dt_all: "<<dt_all<<endl;
+     lidar_meas.last_lio_update_time = prop_end_time;
+     // dt = prop_end_time - imu_end_time;
+@@ -495,10 +495,13 @@ void ImuProcess::UndistortPcl(LidarMeasureGroup &lidar_meas, StatesGroup &state_
+    * update ***/
+   if (lidar_meas.lio_vio_flg == LIO)
+   {
+-    auto it_pcl = pcl_wait_proc.points.end() - 1;
++    // ONLY_LIO curvature is in milliseconds from scan start; LIVO already rebases its points.
++    const double point_origin_offset = slam_mode == ONLY_LIO ? lidar_meas.lidar_frame_beg_time - prop_beg_time : 0.0;
++    auto it_pcl = pcl_wait_proc.points.rbegin();
++    const auto pcl_end = pcl_wait_proc.points.rend();
+     M3D extR_Ri(Lid_rot_to_IMU.transpose() * state_inout.rot_end.transpose());
+     V3D exrR_extT(Lid_rot_to_IMU.transpose() * Lid_offset_to_IMU);
+-    for (auto it_kp = IMUpose.end() - 1; it_kp != IMUpose.begin(); it_kp--)
++    for (auto it_kp = IMUpose.end() - 1; it_kp != IMUpose.begin() && it_pcl != pcl_end; it_kp--)
+     {
+       auto head = it_kp - 1;
+       auto tail = it_kp;
+@@ -509,13 +512,10 @@ void ImuProcess::UndistortPcl(LidarMeasureGroup &lidar_meas, StatesGroup &state_
+       pos_imu << VEC_FROM_ARRAY(head->pos);
+       angvel_avr << VEC_FROM_ARRAY(head->gyr);
+ 
+-      // printf("head->offset_time: %lf \n", head->offset_time);
+-      // printf("it_pcl->curvature: %lf pt dt: %lf \n", it_pcl->curvature,
+-      // it_pcl->curvature / double(1000) - head->offset_time);
+-
+-      for (; it_pcl->curvature / double(1000) > head->offset_time; it_pcl--)
++      for (; it_pcl != pcl_end; ++it_pcl)
+       {
+-        dt = it_pcl->curvature / double(1000) - head->offset_time;
++        dt = it_pcl->curvature / 1000.0 + point_origin_offset - head->offset_time;
++        if (dt <= 0.0) break;
+ 
+         /* Transform to the 'end' frame */
+         M3D R_i(R_imu * Exp(angvel_avr, dt));
+@@ -531,8 +531,6 @@ void ImuProcess::UndistortPcl(LidarMeasureGroup &lidar_meas, StatesGroup &state_
+         it_pcl->x = P_compensate(0);
+         it_pcl->y = P_compensate(1);
+         it_pcl->z = P_compensate(2);
+-
+-        if (it_pcl == pcl_wait_proc.points.begin()) break;
+       }
+     }
+     pcl_out = pcl_wait_proc;
+@@ -542,7 +540,7 @@ void ImuProcess::UndistortPcl(LidarMeasureGroup &lidar_meas, StatesGroup &state_
+   // printf("[ IMU ] time forward: %lf, backward: %lf.\n", t1 - t0, omp_get_wtime() - t1);
+ }
+ 
+-void ImuProcess::Process2(LidarMeasureGroup &lidar_meas, StatesGroup &stat, PointCloudXYZI::Ptr cur_pcl_un_)
++void ImuProcess::Process2(LidarMeasureGroup &lidar_meas, StatesGroup &stat, PointCloudXYZI::Ptr cur_pcl_un_, SLAM_MODE slam_mode)
+ {
+   double t1, t2, t3;
+   t1 = omp_get_wtime();
+@@ -558,7 +556,6 @@ void ImuProcess::Process2(LidarMeasureGroup &lidar_meas, StatesGroup &stat, Poin
+   if (imu_need_init)
+   {
+     double pcl_end_time = lidar_meas.lio_vio_flg == LIO ? meas.lio_time : meas.vio_time;
+-    // lidar_meas.last_lio_update_time = pcl_end_time;
+ 
+     if (meas.imu.empty()) { return; };
+     /// The very first lidar frame
+@@ -571,6 +568,7 @@ void ImuProcess::Process2(LidarMeasureGroup &lidar_meas, StatesGroup &stat, Poin
+     if (init_iter_num > MAX_INI_COUNT)
+     {
+       // cov_acc *= pow(G_m_s2 / mean_acc.norm(), 2);
++      last_prop_end_time = pcl_end_time;
+       imu_need_init = false;
+       RCLCPP_INFO(rclcpp::get_logger(""), "IMU Initials: Gravity: %.4f %.4f %.4f %.4f; acc covarience: "
+                "%.8f %.8f %.8f; gry covarience: %.8f %.8f %.8f \n",
+@@ -579,12 +577,12 @@ void ImuProcess::Process2(LidarMeasureGroup &lidar_meas, StatesGroup &stat, Poin
+       RCLCPP_INFO(rclcpp::get_logger(""), "IMU Initials: ba covarience: %.8f %.8f %.8f; bg covarience: "
+                "%.8f %.8f %.8f",
+                cov_bias_acc[0], cov_bias_acc[1], cov_bias_acc[2], cov_bias_gyr[0], cov_bias_gyr[1], cov_bias_gyr[2]);
+-      fout_imu.open(DEBUG_FILE_DIR("imu.txt"), ios::out);
++      if (file_logs_en) fout_imu.open(DEBUG_FILE_DIR("imu.txt"), ios::out);
+     }
+ 
+     return;
+   }
+ 
+-  UndistortPcl(lidar_meas, stat, *cur_pcl_un_);
++  UndistortPcl(lidar_meas, stat, *cur_pcl_un_, slam_mode);
+   // cout << "[ IMU ] undistorted point num: " << cur_pcl_un_->size() << endl;
+-}
+\ No newline at end of file
++}
+diff --git a/src/LIVMapper.cpp b/src/LIVMapper.cpp
+index b43e8e6..96125e6 100644
+--- a/src/LIVMapper.cpp
++++ b/src/LIVMapper.cpp
+@@ -11,6 +11,8 @@ which is included as part of this source code package.
+ */
+ 
+ #include "LIVMapper.h"
++#include <algorithm>
++#include <cmath>
+ #include <vikit/camera_loader.h>
+ 
+ using namespace Sophus;
+@@ -40,12 +42,12 @@ LIVMapper::LIVMapper(rclcpp::Node::SharedPtr &node, std::string node_name, const
+   pcl_wait_save.reset(new PointCloudXYZRGB());
+   pcl_wait_save_intensity.reset(new PointCloudXYZI());
+   voxelmap_manager.reset(new VoxelMapManager(voxel_config, voxel_map));
+-  vio_manager.reset(new VIOManager());
++  if (img_en) vio_manager.reset(new VIOManager());
+   root_dir = ROOT_DIR;
+   initializeFiles();
+   initializeComponents(this->node);          // initialize components errors
+   path.header.stamp = this->node->now();
+-  path.header.frame_id = "camera_init";
++  path.header.frame_id = "odom";
+ }
+ 
+ LIVMapper::~LIVMapper() {}
+@@ -88,6 +90,7 @@ void LIVMapper::readParameters(rclcpp::Node::SharedPtr &node)
+   try_declare.template operator()<int>("vio.outlier_threshold", 100);
+   try_declare.template operator()<double>("time_offset.exposure_time_init", 0.0);
+   try_declare.template operator()<double>("time_offset.img_time_offset", 0.0);
++  try_declare.template operator()<double>("time_offset.imu_time_offset", 0.0);
+   try_declare.template operator()<bool>("uav.imu_rate_odom", false);
+   try_declare.template operator()<bool>("uav.gravity_align_en", false);
+ 
+@@ -102,6 +105,12 @@ void LIVMapper::readParameters(rclcpp::Node::SharedPtr &node)
+ 
+   try_declare.template operator()<double>("preprocess.blind", 0.01);
+   try_declare.template operator()<double>("preprocess.filter_size_surf", 0.5);
++  try_declare.template operator()<bool>("preprocess.adaptive_enabled", false);
++  try_declare.template operator()<bool>("preprocess.high_crop_enabled", false);
++  try_declare.template operator()<double>("preprocess.high_crop_min_z", 10.0);
++  try_declare.template operator()<double>("preprocess.high_crop_min_elevation_deg", 30.0);
++  try_declare.template operator()<double>("preprocess.adaptive_target_points_per_second", 60000.0);
++  try_declare.template operator()<double>("preprocess.adaptive_max_leaf", 0.5);
+   try_declare.template operator()<int>("preprocess.lidar_type", AVIA);
+   try_declare.template operator()<int>("preprocess.scan_line",6);
+   try_declare.template operator()<int>("preprocess.point_filter_num", 3);
+@@ -123,6 +132,8 @@ void LIVMapper::readParameters(rclcpp::Node::SharedPtr &node)
+   try_declare.template operator()<int>("publish.pub_scan_num", 1);
+   try_declare.template operator()<bool>("publish.pub_effect_point_en", false);
+   try_declare.template operator()<bool>("publish.dense_map_en", false);
++  try_declare.template operator()<bool>("publish.path_en", false);
++  try_declare.template operator()<bool>("debug.file_logs_en", false);
+ 
+   // get parameter
+   this->node->get_parameter("common.lid_topic", lid_topic);
+@@ -146,6 +157,7 @@ void LIVMapper::readParameters(rclcpp::Node::SharedPtr &node)
+   this->node->get_parameter("vio.outlier_threshold", outlier_threshold);
+   this->node->get_parameter("time_offset.exposure_time_init", exposure_time_init);
+   this->node->get_parameter("time_offset.img_time_offset", img_time_offset);
++  this->node->get_parameter("time_offset.imu_time_offset", imu_time_offset);
+   this->node->get_parameter("uav.imu_rate_odom", imu_prop_enable);
+   this->node->get_parameter("uav.gravity_align_en", gravity_align_en);
+ 
+@@ -160,6 +172,14 @@ void LIVMapper::readParameters(rclcpp::Node::SharedPtr &node)
+ 
+   this->node->get_parameter("preprocess.blind", p_pre->blind);
+   this->node->get_parameter("preprocess.filter_size_surf", filter_size_surf_min);
++  this->node->get_parameter("preprocess.adaptive_enabled", adaptive_enabled);
++  this->node->get_parameter("preprocess.high_crop_enabled", high_crop_enabled);
++  this->node->get_parameter("preprocess.high_crop_min_z", high_crop_min_z);
++  this->node->get_parameter("preprocess.high_crop_min_elevation_deg", high_crop_min_elevation_deg);
++  high_crop_tan_squared = std::pow(std::tan(high_crop_min_elevation_deg * M_PI / 180.0), 2);
++  this->node->get_parameter("preprocess.adaptive_target_points_per_second", adaptive_target_points_per_second);
++  this->node->get_parameter("preprocess.adaptive_max_leaf", adaptive_max_leaf);
++  adaptive_leaf = filter_size_surf_min;
+   this->node->get_parameter("preprocess.lidar_type", p_pre->lidar_type);
+   this->node->get_parameter("preprocess.scan_line", p_pre->N_SCANS);
+   this->node->get_parameter("preprocess.scan_rate", p_pre->SCAN_RATE);
+@@ -181,6 +201,8 @@ void LIVMapper::readParameters(rclcpp::Node::SharedPtr &node)
+   this->node->get_parameter("publish.pub_scan_num", pub_scan_num);
+   this->node->get_parameter("publish.pub_effect_point_en", pub_effect_point_en);
+   this->node->get_parameter("publish.dense_map_en", dense_map_en);
++  this->node->get_parameter("publish.path_en", path_en);
++  this->node->get_parameter("debug.file_logs_en", file_logs_en);
+ 
+   p_pre->blind_sqr = p_pre->blind * p_pre->blind;
+ }
+@@ -200,27 +222,32 @@ void LIVMapper::initializeComponents(rclcpp::Node::SharedPtr &node)
+   voxelmap_manager->extT_ << VEC_FROM_ARRAY(extrinT);
+   voxelmap_manager->extR_ << MAT_FROM_ARRAY(extrinR);
+ 
+-  if (!vk::camera_loader::loadFromRosNs(this->node, "camera", vio_manager->cam)) throw std::runtime_error("Camera model not correctly specified.");
+-
+-  vio_manager->grid_size = grid_size;
+-  vio_manager->patch_size = patch_size;
+-  vio_manager->outlier_threshold = outlier_threshold;
+-  vio_manager->setImuToLidarExtrinsic(extT, extR);
+-  vio_manager->setLidarToCameraExtrinsic(cameraextrinR, cameraextrinT);
+-  vio_manager->state = &_state;
+-  vio_manager->state_propagat = &state_propagat;
+-  vio_manager->max_iterations = max_iterations;
+-  vio_manager->img_point_cov = IMG_POINT_COV;
+-  vio_manager->normal_en = normal_en;
+-  vio_manager->inverse_composition_en = inverse_composition_en;
+-  vio_manager->raycast_en = raycast_en;
+-  vio_manager->grid_n_width = grid_n_width;
+-  vio_manager->grid_n_height = grid_n_height;
+-  vio_manager->patch_pyrimid_level = patch_pyrimid_level;
+-  vio_manager->exposure_estimate_en = exposure_estimate_en;
+-  vio_manager->colmap_output_en = colmap_output_en;
+-  vio_manager->initializeVIO();
++  // LIO does not require a camera model or visual-map initialization.
++  if (img_en)
++  {
++    if (!vk::camera_loader::loadFromRosNs(this->node, "camera", vio_manager->cam)) throw std::runtime_error("Camera model not correctly specified.");
++
++    vio_manager->grid_size = grid_size;
++    vio_manager->patch_size = patch_size;
++    vio_manager->outlier_threshold = outlier_threshold;
++    vio_manager->setImuToLidarExtrinsic(extT, extR);
++    vio_manager->setLidarToCameraExtrinsic(cameraextrinR, cameraextrinT);
++    vio_manager->state = &_state;
++    vio_manager->state_propagat = &state_propagat;
++    vio_manager->max_iterations = max_iterations;
++    vio_manager->img_point_cov = IMG_POINT_COV;
++    vio_manager->normal_en = normal_en;
++    vio_manager->inverse_composition_en = inverse_composition_en;
++    vio_manager->raycast_en = raycast_en;
++    vio_manager->grid_n_width = grid_n_width;
++    vio_manager->grid_n_height = grid_n_height;
++    vio_manager->patch_pyrimid_level = patch_pyrimid_level;
++    vio_manager->exposure_estimate_en = exposure_estimate_en;
++    vio_manager->colmap_output_en = colmap_output_en;
++    vio_manager->initializeVIO();
++  }
+ 
++  p_imu->file_logs_en = file_logs_en;
+   p_imu->set_extrinsic(extT, extR);
+   p_imu->set_gyr_cov_scale(V3D(gyr_cov, gyr_cov, gyr_cov));
+   p_imu->set_acc_cov_scale(V3D(acc_cov, acc_cov, acc_cov));
+@@ -258,29 +285,28 @@ void LIVMapper::initializeFiles()
+       }
+   }
+   if(colmap_output_en) fout_points.open(std::string(ROOT_DIR) + "Log/Colmap/sparse/0/points3D.txt", std::ios::out);
+-  if(pcd_save_interval > 0) fout_pcd_pos.open(std::string(ROOT_DIR) + "Log/PCD/scans_pos.json", std::ios::out);
+-  fout_pre.open(DEBUG_FILE_DIR("mat_pre.txt"), std::ios::out);
+-  fout_out.open(DEBUG_FILE_DIR("mat_out.txt"), std::ios::out);
++  if(pcd_save_en && pcd_save_interval > 0) fout_pcd_pos.open(std::string(ROOT_DIR) + "Log/PCD/scans_pos.json", std::ios::out);
++  if (file_logs_en) fout_pre.open(DEBUG_FILE_DIR("mat_pre.txt"), std::ios::out);
++  if (file_logs_en) fout_out.open(DEBUG_FILE_DIR("mat_out.txt"), std::ios::out);
+ }
+ 
+-void LIVMapper::initializeSubscribersAndPublishers(rclcpp::Node::SharedPtr &node, image_transport::ImageTransport &it_)
++void LIVMapper::initializeSubscribersAndPublishers()
+ {
+   image_transport::ImageTransport it(this->node);
+-  if (p_pre->lidar_type == AVIA) {
+-    sub_pcl = this->node->create_subscription<zephyr_msgs::msg::CustomMsg>(lid_topic, 200000, std::bind(&LIVMapper::livox_pcl_cbk, this, std::placeholders::_1));
+-  } else {
+-    sub_pcl = this->node->create_subscription<sensor_msgs::msg::PointCloud2>(lid_topic, 200000, std::bind(&LIVMapper::standard_pcl_cbk, this, std::placeholders::_1));
+-  }
+-  sub_imu = this->node->create_subscription<sensor_msgs::msg::Imu>(imu_topic, 200000, std::bind(&LIVMapper::imu_cbk, this, std::placeholders::_1));
+-  sub_img = this->node->create_subscription<sensor_msgs::msg::Image>(img_topic, 200000, std::bind(&LIVMapper::img_cbk, this, std::placeholders::_1));
+-  
+-  pubLaserCloudFullRes = this->node->create_publisher<sensor_msgs::msg::PointCloud2>("/cloud_registered", 100);
++  // Reliable publishers are required: a JT128 scan is several MB, and losing a
++  // fragmented best-effort scan leaves a temporal hole in the IMU/LiDAR pairing.
++  sub_pcl = this->node->create_subscription<sensor_msgs::msg::PointCloud2>(lid_topic, rclcpp::QoS(20), std::bind(&LIVMapper::standard_pcl_cbk, this, std::placeholders::_1));
++  sub_imu = this->node->create_subscription<sensor_msgs::msg::Imu>(imu_topic, rclcpp::QoS(2000), std::bind(&LIVMapper::imu_cbk, this, std::placeholders::_1));
++  if (img_en) sub_img = this->node->create_subscription<sensor_msgs::msg::Image>(img_topic, rclcpp::SensorDataQoS().keep_last(10), std::bind(&LIVMapper::img_cbk, this, std::placeholders::_1));
++
++  pubLaserCloudFullRes = this->node->create_publisher<sensor_msgs::msg::PointCloud2>("/lio/cloud_registered", 10);
++  pubLaserCloudBody = this->node->create_publisher<sensor_msgs::msg::PointCloud2>("/lio/cloud_deskewed", 10);
+   pubNormal = this->node->create_publisher<visualization_msgs::msg::MarkerArray>("/visualization_marker", 100);
+   pubSubVisualMap = this->node->create_publisher<sensor_msgs::msg::PointCloud2>("/cloud_visual_sub_map_before", 100);
+   pubLaserCloudEffect = this->node->create_publisher<sensor_msgs::msg::PointCloud2>("/cloud_effected", 100);
+   pubLaserCloudMap = this->node->create_publisher<sensor_msgs::msg::PointCloud2>("/Laser_map", 100);
+-  pubOdomAftMapped = this->node->create_publisher<nav_msgs::msg::Odometry>("/aft_mapped_to_init", 10);
+-  pubPath = this->node->create_publisher<nav_msgs::msg::Path>("/path", 10);
++  pubOdomAftMapped = this->node->create_publisher<nav_msgs::msg::Odometry>("/lio/odom", 10);
++  pubPath = this->node->create_publisher<nav_msgs::msg::Path>("/lio/path", 10);
+   plane_pub = this->node->create_publisher<visualization_msgs::msg::Marker>("/planner_normal", 1);
+   voxel_pub = this->node->create_publisher<visualization_msgs::msg::MarkerArray>("/voxels", 1);
+   pubLaserCloudDyn = this->node->create_publisher<sensor_msgs::msg::PointCloud2>("/dyn_obj", 100);
+@@ -289,7 +315,7 @@ void LIVMapper::initializeSubscribersAndPublishers(rclcpp::Node::SharedPtr &node
+   mavros_pose_publisher = this->node->create_publisher<geometry_msgs::msg::PoseStamped>("/mavros/vision_pose/pose", 10);
+   pubImage = it.advertise("/rgb_img", 1);
+   pubImuPropOdom = this->node->create_publisher<nav_msgs::msg::Odometry>("/LIVO2/imu_propagate", 10000);
+-  imu_prop_timer = this->node->create_wall_timer(0.004s, std::bind(&LIVMapper::imu_prop_callback, this));
++  if (imu_prop_enable) imu_prop_timer = this->node->create_wall_timer(0.004s, std::bind(&LIVMapper::imu_prop_callback, this));
+   voxelmap_manager->voxel_map_pub_= this->node->create_publisher<visualization_msgs::msg::MarkerArray>("/planes", 10000);
+ }
+ 
+@@ -317,6 +343,12 @@ void LIVMapper::gravityAlignment()
+     _state.rot_end = G_R_I0 * _state.rot_end;
+     _state.vel_end = G_R_I0 * _state.vel_end;
+     _state.gravity = G_R_I0 * _state.gravity;
++    // Rotate world-vector uncertainty with the one-time gravity alignment.
++    Eigen::Matrix<double, DIM_STATE, DIM_STATE> alignment = Eigen::Matrix<double, DIM_STATE, DIM_STATE>::Identity();
++    alignment.block<3, 3>(3, 3) = G_R_I0;
++    alignment.block<3, 3>(7, 7) = G_R_I0;
++    alignment.block<3, 3>(16, 16) = G_R_I0;
++    _state.cov = alignment * _state.cov * alignment.transpose();
+     gravity_align_finished = true;
+     std::cout << "Gravity Alignment Finished" << std::endl;
+   }
+@@ -326,7 +358,7 @@ void LIVMapper::processImu()
+ {
+   // double t0 = omp_get_wtime();
+ 
+-  p_imu->Process2(LidarMeasures, _state, feats_undistort);
++  p_imu->Process2(LidarMeasures, _state, feats_undistort, slam_mode_);
+ 
+   if (gravity_align_en) gravityAlignment();
+ 
+@@ -358,7 +390,7 @@ void LIVMapper::stateEstimationAndMapping()
+ void LIVMapper::handleVIO() 
+ {
+   euler_cur = RotMtoEuler(_state.rot_end);
+-  fout_pre << std::setw(20) << LidarMeasures.last_lio_update_time - _first_lidar_time << " " << euler_cur.transpose() * 57.3 << " "
++  if (file_logs_en) fout_pre << std::setw(20) << LidarMeasures.last_lio_update_time - _first_lidar_time << " " << euler_cur.transpose() * 57.3 << " "
+             << _state.pos_end.transpose() << " " << _state.vel_end.transpose() << " " << _state.bias_g.transpose() << " "
+             << _state.bias_a.transpose() << " " << V3D(_state.inv_expo_time, 0, 0).transpose() << std::endl;
+     
+@@ -405,15 +437,17 @@ void LIVMapper::handleVIO()
+   publish_img_rgb(pubImage, vio_manager);
+ 
+   euler_cur = RotMtoEuler(_state.rot_end);
+-  fout_out << std::setw(20) << LidarMeasures.last_lio_update_time - _first_lidar_time << " " << euler_cur.transpose() * 57.3 << " "
++  if (file_logs_en) fout_out << std::setw(20) << LidarMeasures.last_lio_update_time - _first_lidar_time << " " << euler_cur.transpose() * 57.3 << " "
+             << _state.pos_end.transpose() << " " << _state.vel_end.transpose() << " " << _state.bias_g.transpose() << " "
+             << _state.bias_a.transpose() << " " << V3D(_state.inv_expo_time, 0, 0).transpose() << " " << feats_undistort->points.size() << std::endl;
+ }
+ 
+ void LIVMapper::handleLIO() 
+ {    
++  const double frame_start = omp_get_wtime();
++  const bool only_lio = slam_mode_ == ONLY_LIO;
+   euler_cur = RotMtoEuler(_state.rot_end);
+-  fout_pre << setw(20) << LidarMeasures.last_lio_update_time - _first_lidar_time << " " << euler_cur.transpose() * 57.3 << " "
++  if (file_logs_en) fout_pre << setw(20) << LidarMeasures.last_lio_update_time - _first_lidar_time << " " << euler_cur.transpose() * 57.3 << " "
+            << _state.pos_end.transpose() << " " << _state.vel_end.transpose() << " " << _state.bias_g.transpose() << " "
+            << _state.bias_a.transpose() << " " << V3D(_state.inv_expo_time, 0, 0).transpose() << endl;
+            
+@@ -427,13 +461,34 @@ void LIVMapper::handleLIO()
+ 
+   downSizeFilterSurf.setInputCloud(feats_undistort);
+   downSizeFilterSurf.filter(*feats_down_body);
+-  
+   double t_down = omp_get_wtime();
+ 
++  if (adaptive_enabled)
++  {
++    // Budget uses source scan time, independent of playback speed or processing delay.
++    const double stamp = LidarMeasures.last_lio_update_time;
++    const double dt = adaptive_last_stamp < 0.0
++        ? LidarMeasures.lidar_frame_end_time - LidarMeasures.lidar_frame_beg_time
++        : stamp - adaptive_last_stamp;
++    const double target = adaptive_target_points_per_second * dt;
++    // Surface occupancy scales approximately as 1 / leaf^2; apply feedback next scan.
++    const double next_leaf = std::clamp(adaptive_leaf * std::sqrt(feats_down_body->size() / target),
++                                        filter_size_surf_min, adaptive_max_leaf);
++    printf("[LIO_ADAPTIVE] stamp=%.9f dt=%.9f input=%zu kept=%zu target=%.3f leaf=%.6f next_leaf=%.6f\n",
++           stamp, dt, feats_undistort->size(), feats_down_body->size(), target, adaptive_leaf, next_leaf);
++    adaptive_last_stamp = stamp;
++    adaptive_leaf = next_leaf;
++    downSizeFilterSurf.setLeafSize(adaptive_leaf, adaptive_leaf, adaptive_leaf);
++  }
++  
+   feats_down_size = feats_down_body->points.size();
+   voxelmap_manager->feats_down_body_ = feats_down_body;
+-  transformLidar(_state.rot_end, _state.pos_end, feats_down_body, feats_down_world);
+-  voxelmap_manager->feats_down_world_ = feats_down_world;
++  // ONLY_LIO needs the pre-estimation world cloud only to seed the map.
++  if (!only_lio || !lidar_map_inited)
++  {
++    transformLidar(_state.rot_end, _state.pos_end, feats_down_body, feats_down_world);
++    voxelmap_manager->feats_down_world_ = feats_down_world;
++  }
+   voxelmap_manager->feats_down_size_ = feats_down_size;
+   
+   if (!lidar_map_inited) 
+@@ -446,7 +501,7 @@ void LIVMapper::handleLIO()
+ 
+   voxelmap_manager->StateEstimation(state_propagat);
+   _state = voxelmap_manager->state_;
+-  _pv_list = voxelmap_manager->pv_list_;
++  if (!only_lio) _pv_list = voxelmap_manager->pv_list_;
+ 
+   double t2 = omp_get_wtime();
+ 
+@@ -487,7 +542,8 @@ void LIVMapper::handleLIO()
+ 
+   double t3 = omp_get_wtime();
+ 
+-  PointCloudXYZI::Ptr world_lidar(new PointCloudXYZI());
++  // BuildVoxelMap has finished consuming the bootstrap cloud; reuse it as scratch.
++  PointCloudXYZI::Ptr world_lidar = only_lio ? feats_down_world : std::make_shared<PointCloudXYZI>();
+   transformLidar(_state.rot_end, _state.pos_end, feats_down_body, world_lidar);
+   for (size_t i = 0; i < world_lidar->points.size(); i++) 
+   {
+@@ -500,7 +556,7 @@ void LIVMapper::handleLIO()
+   }
+   voxelmap_manager->UpdateVoxelMap(voxelmap_manager->pv_list_);
+   std::cout << "[ LIO ] Update Voxel Map" << std::endl;
+-  _pv_list = voxelmap_manager->pv_list_;
++  if (!only_lio) _pv_list = voxelmap_manager->pv_list_;
+   
+   double t4 = omp_get_wtime();
+ 
+@@ -511,19 +567,44 @@ void LIVMapper::handleLIO()
+   
+   PointCloudXYZI::Ptr laserCloudFullRes(dense_map_en ? feats_undistort : feats_down_body);
+   int size = laserCloudFullRes->points.size();
+-  PointCloudXYZI::Ptr laserCloudWorld(new PointCloudXYZI(size, 1));
++  PointCloudXYZI::Ptr laserCloudWorld = only_lio ? pcl_w_wait_pub : std::make_shared<PointCloudXYZI>(size, 1);
++  if (only_lio)
++  {
++    laserCloudWorld->points.clear();
++    laserCloudWorld->resize(static_cast<pcl::uindex_t>(size), pcl::uindex_t{1});
++  }
+ 
+   for (int i = 0; i < size; i++) 
+   {
+     RGBpointBodyToWorld(&laserCloudFullRes->points[i], &laserCloudWorld->points[i]);
+   }
+-  *pcl_w_wait_pub = *laserCloudWorld;
++  if (!only_lio) *pcl_w_wait_pub = *laserCloudWorld;
++
++  // Deskewing returns LiDAR coordinates at scan end. Transform to the IMU/body
++  // origin before publishing base_link; this same origin is used by odometry.
++  pcl::PointCloud<pcl::PointXYZI> local_body_cloud;
++  auto &body_cloud = only_lio ? lio_body_cloud_ : local_body_cloud;
++  body_cloud.points.clear();
++  body_cloud.resize(static_cast<pcl::uindex_t>(size), pcl::uindex_t{1});
++  for (int i = 0; i < size; ++i)
++  {
++    const auto &point_l = laserCloudFullRes->points[i];
++    const V3D point_i = extR * V3D(point_l.x, point_l.y, point_l.z) + extT;
++    body_cloud[i].x = point_i.x();
++    body_cloud[i].y = point_i.y();
++    body_cloud[i].z = point_i.z();
++    body_cloud[i].intensity = point_l.intensity;
++  }
++  sensor_msgs::msg::PointCloud2 body_msg;
++  pcl::toROSMsg(body_cloud, body_msg);
++  body_msg.header.stamp = sec2Stamp(LidarMeasures.last_lio_update_time);
++  body_msg.header.frame_id = "base_link";
++  pubLaserCloudBody->publish(body_msg);
+ 
+   if (!img_en) publish_frame_world(pubLaserCloudFullRes, vio_manager);
+   if (pub_effect_point_en) publish_effect_world(pubLaserCloudEffect, voxelmap_manager->ptpl_list_);
+   if (voxelmap_manager->config_setting_.is_pub_plane_map_) voxelmap_manager->pubVoxelMap();
+-  publish_path(pubPath);
+-  publish_mavros(mavros_pose_publisher);
++  if (path_en) publish_path(pubPath);
+ 
+   frame_num++;
+   aver_time_consu = aver_time_consu * (frame_num - 1) / frame_num + (t4 - t0) / frame_num;
+@@ -553,9 +634,17 @@ void LIVMapper::handleLIO()
+   printf("\033[1;34m+-------------------------------------------------------------+\033[0m\n");
+ 
+   euler_cur = RotMtoEuler(_state.rot_end);
+-  fout_out << std::setw(20) << LidarMeasures.last_lio_update_time - _first_lidar_time << " " << euler_cur.transpose() * 57.3 << " "
++  if (file_logs_en) fout_out << std::setw(20) << LidarMeasures.last_lio_update_time - _first_lidar_time << " " << euler_cur.transpose() * 57.3 << " "
+             << _state.pos_end.transpose() << " " << _state.vel_end.transpose() << " " << _state.bias_g.transpose() << " "
+             << _state.bias_a.transpose() << " " << V3D(_state.inv_expo_time, 0, 0).transpose() << " " << feats_undistort->points.size() << std::endl;
++  printf("[LIO_FRAME] stamp=%.9f total_ms=%.3f core_ms=%.3f downsample_ms=%.3f icp_ms=%.3f map_ms=%.3f\n",
++         LidarMeasures.last_lio_update_time, (omp_get_wtime() - frame_start) * 1000.0,
++         (t4 - t0) * 1000.0, (t_down - t0) * 1000.0, (t2 - t1) * 1000.0, (t4 - t3) * 1000.0);
++  printf("[LIO_MAP] stamp=%.9f roots_before=%zu roots_after=%zu visited=%zu erased=%zu cleanup_ms=%.3f mode=%s capacity=%d\n",
++         LidarMeasures.last_lio_update_time, voxelmap_manager->map_roots_before_, voxelmap_manager->map_roots_after_,
++         voxelmap_manager->map_visited_, voxelmap_manager->map_erased_, voxelmap_manager->map_cleanup_ms_,
++         voxelmap_manager->config_setting_.map_sliding_en ? (voxelmap_manager->config_setting_.lru_enabled ? "lru" : "spatial") : "disabled",
++         voxelmap_manager->config_setting_.lru_capacity);
+ }
+ 
+ void LIVMapper::savePCD() 
+@@ -616,12 +705,45 @@ void LIVMapper::run(rclcpp::Node::SharedPtr &node)
+     rclcpp::spin_some(this->node);
+     if (!sync_packages(LidarMeasures)) 
+     {
+-      rate.sleep();
++      try
++      {
++        rate.sleep();
++      }
++      catch (const std::runtime_error &)
++      {
++        // SIGINT may invalidate the ROS context between spin_some and sleep.
++        if (rclcpp::ok()) throw;
++        break;
++      }
+       continue;
+     }
+     handleFirstFrame();
+ 
+-    processImu();
++    // ONLY_LIO: sync_packages has fixed the original scan end and IMU interval.
++    // Crop original LiDAR coordinates before deskew, preserving order and point times.
++    if (high_crop_enabled && slam_mode_ == ONLY_LIO)
++    {
++      auto &cloud = *LidarMeasures.pcl_proc_cur;
++      const size_t before = cloud.size();
++      const double crop_start = omp_get_wtime();
++      const auto kept_end = std::remove_if(cloud.begin(), cloud.end(), [this](const PointType &p)
++      {
++        const double x = p.x, y = p.y, z = p.z;
++        return z > high_crop_min_z && z * z > high_crop_tan_squared * (x * x + y * y);
++      });
++      cloud.erase(kept_end, cloud.end());
++      const size_t kept = cloud.size();
++      const double crop_ms = (omp_get_wtime() - crop_start) * 1000.0;
++      const double imu_start = omp_get_wtime();
++      processImu();
++      const double imu_ms = (omp_get_wtime() - imu_start) * 1000.0;
++      printf("[LIO_CROP] stamp=%.9f before=%zu kept=%zu removed=%zu crop_ms=%.6f imu_ms=%.6f\n",
++             LidarMeasures.lidar_frame_end_time, before, kept, before - kept, crop_ms, imu_ms);
++    }
++    else
++    {
++      processImu();
++    }
+ 
+     // if (!p_imu->imu_time_init) continue;
+ 
+@@ -713,7 +835,8 @@ void LIVMapper::imu_prop_callback()
+ 
+ void LIVMapper::transformLidar(const Eigen::Matrix3d rot, const Eigen::Vector3d t, const PointCloudXYZI::Ptr &input_cloud, PointCloudXYZI::Ptr &trans_cloud)
+ {
+-  PointCloudXYZI().swap(*trans_cloud);
++  if (slam_mode_ == ONLY_LIO) trans_cloud->clear();
++  else PointCloudXYZI().swap(*trans_cloud);
+   trans_cloud->reserve(input_cloud->size());
+   for (size_t i = 0; i < input_cloud->size(); i++)
+   {
+@@ -774,7 +897,10 @@ void LIVMapper::standard_pcl_cbk(const sensor_msgs::msg::PointCloud2::ConstShare
+   if (stamp2Sec(msg->header.stamp) < last_timestamp_lidar)
+   {
+     RCLCPP_ERROR(this->node->get_logger(),"lidar loop back, clear buffer");
++    // Invalidate both halves of the queue and any staged front.
+     lid_raw_data_buffer.clear();
++    lid_header_time_buffer.clear();
++    lidar_pushed = false;
+   }
+   // ROS_INFO("get point cloud at time: %.6f", stamp2Sec(msg->header.stamp));
+   PointCloudXYZI::Ptr ptr(new PointCloudXYZI());
+@@ -787,55 +913,12 @@ void LIVMapper::standard_pcl_cbk(const sensor_msgs::msg::PointCloud2::ConstShare
+   sig_buffer.notify_all();
+ }
+ 
+-void LIVMapper::livox_pcl_cbk(const zephyr_msgs::msg::CustomMsg::ConstSharedPtr &msg_in)
+-{
+-  if (!lidar_en) return;
+-  mtx_buffer.lock();
+-  zephyr_msgs::msg::CustomMsg::SharedPtr msg(new zephyr_msgs::msg::CustomMsg(*msg_in));
+-  // if ((abs(stamp2Sec(msg->header.stamp) - last_timestamp_lidar) > 0.2 && last_timestamp_lidar > 0) || sync_jump_flag)
+-  // {
+-  //   ROS_WARN("lidar jumps %.3f\n", stamp2Sec(msg->header.stamp) - last_timestamp_lidar);
+-  //   sync_jump_flag = true;
+-  //   msg->header.stamp = rclcpp::Time().fromSec(last_timestamp_lidar + 0.1);
+-  // }
+-  if (abs(last_timestamp_imu - stamp2Sec(msg->header.stamp)) > 1.0 && !imu_buffer.empty())
+-  {
+-    double timediff_imu_wrt_lidar = last_timestamp_imu - stamp2Sec(msg->header.stamp);
+-    RCLCPP_INFO(this->node->get_logger(), "\033[95mSelf sync IMU and LiDAR, HARD time lag is %.10lf \n\033[0m", timediff_imu_wrt_lidar - 0.100);
+-    // imu_time_offset = timediff_imu_wrt_lidar;
+-  }
+-
+-  double cur_head_time = stamp2Sec(msg->header.stamp);
+-  RCLCPP_INFO(this->node->get_logger(), "Get LiDAR, its header time: %.6f", cur_head_time);
+-  if (cur_head_time < last_timestamp_lidar)
+-  {
+-    RCLCPP_ERROR(this->node->get_logger(), "lidar loop back, clear buffer");
+-    lid_raw_data_buffer.clear();
+-  }
+-  RCLCPP_INFO(this->node->get_logger(), "get point cloud at time: %.6f", stamp2Sec(msg->header.stamp));
+-  PointCloudXYZI::Ptr ptr(new PointCloudXYZI());
+-  p_pre->process(msg, ptr);
+-
+-  if (!ptr || ptr->empty()) {
+-    RCLCPP_ERROR(this->node->get_logger(), "Received an empty point cloud");
+-    mtx_buffer.unlock();
+-    return;
+-  }
+-
+-  lid_raw_data_buffer.push_back(ptr);
+-  lid_header_time_buffer.push_back(cur_head_time);
+-  last_timestamp_lidar = cur_head_time;
+-
+-  mtx_buffer.unlock();
+-  sig_buffer.notify_all();
+-}
+-
+ void LIVMapper::imu_cbk(const sensor_msgs::msg::Imu::ConstSharedPtr &msg_in)
+ {
+   if (!imu_en) return;
+ 
+   if (last_timestamp_lidar < 0.0) return;
+-  RCLCPP_INFO(this->node->get_logger(), "get imu at time: %.6f", stamp2Sec(msg_in->header.stamp));
++  RCLCPP_DEBUG(this->node->get_logger(), "get imu at time: %.6f", stamp2Sec(msg_in->header.stamp));
+   sensor_msgs::msg::Imu::SharedPtr msg(new sensor_msgs::msg::Imu(*msg_in));
+   msg->header.stamp = sec2Stamp(stamp2Sec(msg->header.stamp) - imu_time_offset);
+   double timestamp = stamp2Sec(msg->header.stamp);
+@@ -869,7 +952,6 @@ void LIVMapper::imu_cbk(const sensor_msgs::msg::Imu::ConstSharedPtr &msg_in)
+   last_timestamp_imu = timestamp;
+ 
+   imu_buffer.push_back(msg);
+-  cout<<"got imu: "<<timestamp<<" imu size "<<imu_buffer.size()<<endl;
+   mtx_buffer.unlock();
+   if (imu_prop_enable)
+   {
+@@ -1187,7 +1269,7 @@ void LIVMapper::publish_img_rgb(const image_transport::Publisher &pubImage, VIOM
+   cv::Mat img_rgb = vio_manager->img_cp;
+   cv_bridge::CvImage out_msg;
+   out_msg.header.stamp = this->node->get_clock()->now();
+-  // out_msg.header.frame_id = "camera_init";
++  // out_msg.header.frame_id = "odom";
+   out_msg.encoding = sensor_msgs::image_encodings::BGR8;
+   out_msg.image = img_rgb;
+   pubImage.publish(out_msg.toImageMsg());
+@@ -1253,8 +1335,8 @@ void LIVMapper::publish_frame_world(const rclcpp::Publisher<sensor_msgs::msg::Po
+   { 
+     pcl::toROSMsg(*pcl_w_wait_pub, laserCloudmsg); 
+   }
+-  laserCloudmsg.header.stamp = this->node->get_clock()->now(); //.fromSec(last_timestamp_lidar);
+-  laserCloudmsg.header.frame_id = "camera_init";
++  laserCloudmsg.header.stamp = sec2Stamp(LidarMeasures.last_lio_update_time);
++  laserCloudmsg.header.frame_id = "odom";
+   pubLaserCloudFullRes->publish(laserCloudmsg);
+ 
+   /**************** save map ****************/
+@@ -1302,7 +1384,8 @@ void LIVMapper::publish_frame_world(const rclcpp::Publisher<sensor_msgs::msg::Po
+     }
+   }
+   if(laserCloudWorldRGB->size() > 0)  PointCloudXYZI().swap(*pcl_wait_pub); 
+-  PointCloudXYZI().swap(*pcl_w_wait_pub);
++  if (slam_mode_ == ONLY_LIO) pcl_w_wait_pub->clear();
++  else PointCloudXYZI().swap(*pcl_w_wait_pub);
+ }
+ 
+ void LIVMapper::publish_visual_sub_map(const rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr &pubSubVisualMap)
+@@ -1316,7 +1399,7 @@ void LIVMapper::publish_visual_sub_map(const rclcpp::Publisher<sensor_msgs::msg:
+     sensor_msgs::msg::PointCloud2 laserCloudmsg;
+     pcl::toROSMsg(*sub_pcl_visual_map_pub, laserCloudmsg);
+     laserCloudmsg.header.stamp = this->node->get_clock()->now();
+-    laserCloudmsg.header.frame_id = "camera_init";
++    laserCloudmsg.header.frame_id = "odom";
+     pubSubVisualMap->publish(laserCloudmsg);
+   }
+ }
+@@ -1334,7 +1417,7 @@ void LIVMapper::publish_effect_world(const rclcpp::Publisher<sensor_msgs::msg::P
+   sensor_msgs::msg::PointCloud2 laserCloudFullRes3;
+   pcl::toROSMsg(*laserCloudWorld, laserCloudFullRes3);
+   laserCloudFullRes3.header.stamp = this->node->get_clock()->now();
+-  laserCloudFullRes3.header.frame_id = "camera_init";
++  laserCloudFullRes3.header.frame_id = "odom";
+   pubLaserCloudEffect->publish(laserCloudFullRes3);
+ }
+ 
+@@ -1351,13 +1434,42 @@ template <typename T> void LIVMapper::set_posestamp(T &out)
+ 
+ void LIVMapper::publish_odometry(const rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr &pubOdomAftMapped)
+ {
+-  odomAftMapped.header.frame_id = "camera_init";
+-  odomAftMapped.child_frame_id = "aft_mapped";
+-  odomAftMapped.header.stamp = this->node->get_clock()->now(); //.ros::Time()fromSec(last_timestamp_lidar);
++  odomAftMapped.header.frame_id = "odom";
++  odomAftMapped.child_frame_id = "base_link";
++  odomAftMapped.header.stamp = sec2Stamp(LidarMeasures.last_lio_update_time);
+   set_posestamp(odomAftMapped.pose.pose);
+ 
+-  static std::shared_ptr<tf2_ros::TransformBroadcaster> br;
+-  br = std::make_shared<tf2_ros::TransformBroadcaster>(this->node);
++  // State errors are [body rotation, odom position, ...]; ROS pose covariance
++  // is [odom position, fixed-axis rotation]. Rotate the right rotation error.
++  Eigen::Matrix<double, 6, DIM_STATE> pose_jacobian = Eigen::Matrix<double, 6, DIM_STATE>::Zero();
++  pose_jacobian.block<3, 3>(0, 3).setIdentity();
++  pose_jacobian.block<3, 3>(3, 0) = _state.rot_end;
++  const Eigen::Matrix<double, 6, 6> pose_cov = pose_jacobian * _state.cov * pose_jacobian.transpose();
++  for (int row = 0; row < 6; ++row)
++    for (int col = 0; col < 6; ++col)
++      odomAftMapped.pose.covariance[row * 6 + col] = pose_cov(row, col);
++
++  // Odometry twist is expressed in child_frame_id (the body IMU frame).
++  const V3D velocity_body = _state.rot_end.transpose() * _state.vel_end;
++  odomAftMapped.twist.twist.linear.x = velocity_body.x();
++  odomAftMapped.twist.twist.linear.y = velocity_body.y();
++  odomAftMapped.twist.twist.linear.z = velocity_body.z();
++  odomAftMapped.twist.twist.angular.x = p_imu->unbiased_gyr.x();
++  odomAftMapped.twist.twist.angular.y = p_imu->unbiased_gyr.y();
++  odomAftMapped.twist.twist.angular.z = p_imu->unbiased_gyr.z();
++  Eigen::Matrix<double, 6, DIM_STATE> twist_jacobian = Eigen::Matrix<double, 6, DIM_STATE>::Zero();
++  M3D velocity_skew;
++  velocity_skew << SKEW_SYM_MATRX(velocity_body);
++  twist_jacobian.block<3, 3>(0, 0) = velocity_skew;
++  twist_jacobian.block<3, 3>(0, 7) = _state.rot_end.transpose();
++  twist_jacobian.block<3, 3>(3, 10) = -M3D::Identity();
++  Eigen::Matrix<double, 6, 6> twist_cov = twist_jacobian * _state.cov * twist_jacobian.transpose();
++  twist_cov.block<3, 3>(3, 3).diagonal() += p_imu->cov_gyr;
++  for (int row = 0; row < 6; ++row)
++    for (int col = 0; col < 6; ++col)
++      odomAftMapped.twist.covariance[row * 6 + col] = twist_cov(row, col);
++
++  static auto br = std::make_shared<tf2_ros::TransformBroadcaster>(this->node);
+   tf2::Transform transform;
+   tf2::Quaternion q;
+   transform.setOrigin(tf2::Vector3(_state.pos_end(0), _state.pos_end(1), _state.pos_end(2)));
+@@ -1366,14 +1478,14 @@ void LIVMapper::publish_odometry(const rclcpp::Publisher<nav_msgs::msg::Odometry
+   q.setY(geoQuat.y);
+   q.setZ(geoQuat.z);
+   transform.setRotation(q);
+-  br->sendTransform(geometry_msgs::msg::TransformStamped(createTransformStamped(transform, odomAftMapped.header.stamp, "camera_init", "aft_mapped")));
++  br->sendTransform(geometry_msgs::msg::TransformStamped(createTransformStamped(transform, odomAftMapped.header.stamp, "odom", "base_link")));
+   pubOdomAftMapped->publish(odomAftMapped);
+ }
+ 
+ void LIVMapper::publish_mavros(const rclcpp::Publisher<geometry_msgs::msg::PoseStamped>::SharedPtr &mavros_pose_publisher)
+ {
+-  msg_body_pose.header.stamp = this->node->get_clock()->now();
+-  msg_body_pose.header.frame_id = "camera_init";
++  msg_body_pose.header.stamp = sec2Stamp(LidarMeasures.last_lio_update_time);
++  msg_body_pose.header.frame_id = "odom";
+   set_posestamp(msg_body_pose.pose);
+   mavros_pose_publisher->publish(msg_body_pose);
+ }
+@@ -1381,8 +1493,9 @@ void LIVMapper::publish_mavros(const rclcpp::Publisher<geometry_msgs::msg::PoseS
+ void LIVMapper::publish_path(const rclcpp::Publisher<nav_msgs::msg::Path>::SharedPtr &pubPath)
+ {
+   set_posestamp(msg_body_pose.pose);
+-  msg_body_pose.header.stamp = this->node->get_clock()->now();
+-  msg_body_pose.header.frame_id = "camera_init";
++  msg_body_pose.header.stamp = sec2Stamp(LidarMeasures.last_lio_update_time);
++  msg_body_pose.header.frame_id = "odom";
++  path.header.stamp = msg_body_pose.header.stamp;
+   path.poses.push_back(msg_body_pose);
+   pubPath->publish(path);
+ }
+diff --git a/src/main.cpp b/src/main.cpp
+index 73c969e..7bbe6f0 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -8,9 +8,8 @@ int main(int argc, char **argv)
+   options.automatically_declare_parameters_from_overrides(true);
+ 
+   rclcpp::Node::SharedPtr nh;
+-  image_transport::ImageTransport it_(nh);
+   LIVMapper mapper(nh, "laserMapping", options);
+-  mapper.initializeSubscribersAndPublishers(nh, it_);
++  mapper.initializeSubscribersAndPublishers();
+   mapper.run(nh);
+   rclcpp::shutdown();
+   return 0;
+diff --git a/src/preprocess.cpp b/src/preprocess.cpp
+index fe6a213..97ef84b 100644
+--- a/src/preprocess.cpp
++++ b/src/preprocess.cpp
+@@ -12,6 +12,9 @@ which is included as part of this source code package.
+ 
+ #include "preprocess.h"
+ 
++#include <cstring>
++#include <stdexcept>
++
+ #define RETURN0 0x00
+ #define RETURN0AND1 0x10
+ 
+@@ -53,16 +56,14 @@ void Preprocess::set(bool feat_en, int lid_type, double bld, int pfilt_num)
+   point_filter_num = pfilt_num;
+ }
+ 
+-void Preprocess::process(const zephyr_msgs::msg::CustomMsg::SharedPtr &msg, PointCloudXYZI::Ptr &pcl_out)
+-{
+-  avia_handler(msg);
+-  *pcl_out = pl_surf;
+-}
+-
+ void Preprocess::process(const sensor_msgs::msg::PointCloud2::ConstSharedPtr &msg, PointCloudXYZI::Ptr &pcl_out)
+ {
+   switch (lidar_type)
+   {
++  case JT128:
++    jt128_handler(msg);
++    break;
++
+   case OUST64:
+     oust64_handler(msg);
+     break;
+@@ -89,114 +90,61 @@ void Preprocess::process(const sensor_msgs::msg::PointCloud2::ConstSharedPtr &ms
+   *pcl_out = pl_surf;
+ }
+ 
+-void Preprocess::avia_handler(const zephyr_msgs::msg::CustomMsg::SharedPtr &msg)
++// JT128 replay/driver contract: absolute UTC seconds in timestamp, header at scan start.
++void Preprocess::jt128_handler(const sensor_msgs::msg::PointCloud2::ConstSharedPtr &msg)
+ {
+   pl_surf.clear();
+-  pl_corn.clear();
+-  pl_full.clear();
+-  double t1 = omp_get_wtime();
+-  int plsize = msg->point_num;
+-  printf("[ Preprocess ] Input point number: %d \n", plsize);
+-  // printf("point_filter_num: %d\n", point_filter_num);
+-
+-  pl_corn.reserve(plsize);
+-  pl_surf.reserve(plsize);
+-  pl_full.resize(plsize);
+-
+-  for (int i = 0; i < N_SCANS; i++)
++  const size_t width = msg->width;
++  const size_t size = width * msg->height;
++  if (size == 0) return;
++
++  using Field = sensor_msgs::msg::PointField;
++  // Both JT128 producers publish native little-endian floats on Thor. The
++  // field offsets can vary independently of their types or record stride.
++  if (msg->is_bigendian) throw std::invalid_argument("JT128 expects little-endian PointCloud2");
++  const auto offset = [&](const char *name, uint8_t datatype)
+   {
+-    pl_buff[i].clear();
+-    pl_buff[i].reserve(plsize);
+-  }
+-  uint valid_num = 0;
+-
+-  if (feature_enabled)
+-  {
+-    for (uint i = 1; i < plsize; i++)
+-    {
+-      if ((msg->points[i].line < N_SCANS) && ((msg->points[i].tag & 0x30) == 0x10))
+-      {
+-        pl_full[i].x = msg->points[i].x;
+-        pl_full[i].y = msg->points[i].y;
+-        pl_full[i].z = msg->points[i].z;
+-        pl_full[i].intensity = msg->points[i].reflectivity;
+-        pl_full[i].curvature = msg->points[i].offset_time / float(1000000); // use curvature as time of each laser points
+-        double range = pl_full[i].x * pl_full[i].x + pl_full[i].y * pl_full[i].y + pl_full[i].z * pl_full[i].z;
+-        if (range < blind_sqr) continue;
+-
+-        bool is_new = false;
+-        if ((abs(pl_full[i].x - pl_full[i - 1].x) > 1e-7) || (abs(pl_full[i].y - pl_full[i - 1].y) > 1e-7) ||
+-            (abs(pl_full[i].z - pl_full[i - 1].z) > 1e-7))
+-        {
+-          pl_buff[msg->points[i].line].push_back(pl_full[i]);
+-        }
+-      }
+-    }
+-    static int count = 0;
+-    static double time = 0.0;
+-    count++;
+-    double t0 = omp_get_wtime();
+-    for (int j = 0; j < N_SCANS; j++)
+-    {
+-      if (pl_buff[j].size() <= 5) continue;
+-      pcl::PointCloud<PointType> &pl = pl_buff[j];
+-      plsize = pl.size();
+-      vector<orgtype> &types = typess[j];
+-      types.clear();
+-      types.resize(plsize);
+-      plsize--;
+-      for (uint i = 0; i < plsize; i++)
+-      {
+-        types[i].range = pl[i].x * pl[i].x + pl[i].y * pl[i].y;
+-        vx = pl[i].x - pl[i + 1].x;
+-        vy = pl[i].y - pl[i + 1].y;
+-        vz = pl[i].z - pl[i + 1].z;
+-        types[i].dista = vx * vx + vy * vy + vz * vz;
+-      }
+-      types[plsize].range = pl[plsize].x * pl[plsize].x + pl[plsize].y * pl[plsize].y;
+-      give_feature(pl, types);
+-      // pl_surf += pl;
+-    }
+-    time += omp_get_wtime() - t0;
+-    printf("Feature extraction time: %lf \n", time / count);
+-  }
+-  else
++    for (const auto &field : msg->fields)
++      if (field.name == name && field.datatype == datatype && field.count == 1) return field.offset;
++    throw std::invalid_argument(std::string("Missing JT128 PointCloud2 field: ") + name);
++  };
++  const auto x_offset = offset("x", Field::FLOAT32);
++  const auto y_offset = offset("y", Field::FLOAT32);
++  const auto z_offset = offset("z", Field::FLOAT32);
++  const auto intensity_offset = offset("intensity", Field::FLOAT32);
++  const auto timestamp_offset = offset("timestamp", Field::FLOAT64);
++
++  const size_t stride = point_filter_num;
++  const size_t point_step = msg->point_step;
++  const size_t row_step = msg->row_step;
++  const bool packed_rows = row_step == width * point_step;
++  pl_surf.reserve(1 + (size - 1) / stride);
++  const double scan_start = stamp2Sec(msg->header.stamp);
++  for (size_t i = 0; i < size; i += stride)
+   {
+-    for (uint i = 0; i < plsize; i++)
+-    {
+-      if ((msg->points[i].line < N_SCANS)) // && ((msg->points[i].tag & 0x30) == 0x10))
+-      {
+-        valid_num++;
+-
+-        pl_full[i].x = msg->points[i].x;
+-        pl_full[i].y = msg->points[i].y;
+-        pl_full[i].z = msg->points[i].z;
+-        pl_full[i].intensity = msg->points[i].reflectivity;
+-        pl_full[i].curvature = msg->points[i].offset_time / float(1000000); // use curvature as time of each laser points
+-
+-        if (i == 0)
+-          pl_full[i].curvature = fabs(pl_full[i].curvature) < 1.0 ? pl_full[i].curvature : 0.0;
+-        else
+-        {
+-          // if(fabs(pl_full[i].curvature - pl_full[i - 1].curvature) > 1.0) ROS_ERROR("time jump: %f", fabs(pl_full[i].curvature - pl_full[i - 1].curvature));
+-          pl_full[i].curvature = fabs(pl_full[i].curvature - pl_full[i - 1].curvature) < 1.0
+-                                     ? pl_full[i].curvature
+-                                     : pl_full[i - 1].curvature + 0.004166667f; // float(100/24000)
+-        }
+-
+-        if (valid_num % point_filter_num == 0)
+-        {
+-          if (pl_full[i].x * pl_full[i].x + pl_full[i].y * pl_full[i].y + pl_full[i].z * pl_full[i].z >= blind_sqr)
+-          {
+-            pl_surf.push_back(pl_full[i]);
+-            // if (i % 100 == 0 || i == 0) printf("pl_full[i].curvature: %f \n",
+-            // pl_full[i].curvature);
+-          }
+-        }
+-      }
+-    }
++    // The stride is on the flattened source index, not restarted per row.
++    const size_t byte_offset = packed_rows ? i * point_step : (i / width) * row_step + (i % width) * point_step;
++    const auto *data = msg->data.data() + byte_offset;
++    float x, y, z;
++    std::memcpy(&x, data + x_offset, sizeof(x));
++    std::memcpy(&y, data + y_offset, sizeof(y));
++    std::memcpy(&z, data + z_offset, sizeof(z));
++    if (x * x + y * y + z * z < blind_sqr) continue;
++
++    PointType point{};
++    point.x = x;
++    point.y = y;
++    point.z = z;
++    std::memcpy(&point.intensity, data + intensity_offset, sizeof(point.intensity));
++    double timestamp;
++    std::memcpy(&timestamp, data + timestamp_offset, sizeof(timestamp));
++    // FAST-LIVO2 stores each firing offset in curvature, in milliseconds.
++    point.curvature = (timestamp - scan_start) * 1000.0;
++    pl_surf.push_back(point);
+   }
+-  printf("[ Preprocess ] Output point number: %zu \n", pl_surf.points.size());
++  // Hesai packets interleave channels; the last retained point must carry scan end.
++  std::sort(pl_surf.begin(), pl_surf.end(),
++            [](const PointType &a, const PointType &b) { return a.curvature < b.curvature; });
+ }
+ 
+ void Preprocess::l515_handler(const sensor_msgs::msg::PointCloud2::ConstSharedPtr &msg)
+diff --git a/src/voxel_map.cpp b/src/voxel_map.cpp
+index bf77356..c996d93 100644
+--- a/src/voxel_map.cpp
++++ b/src/voxel_map.cpp
+@@ -60,11 +60,14 @@ void loadVoxelConfig(rclcpp::Node::SharedPtr &node, VoxelMapConfig &voxel_config
+   // Declaration of parameter of type std::vector<int> won't build, https://github.com/ros2/rclcpp/issues/1585  
+   try_declare.template operator()<vector<int64_t>>("lio.layer_init_num", std::vector<int64_t>{5,5,5,5,5}); 
+   try_declare.template operator()<int>("lio.max_points_num", 50);
+-  try_declare.template operator()<int>("lio.min_iterations", 5);
++  try_declare.template operator()<int>("lio.max_iterations", 5);
+   try_declare.template operator()<bool>("local_map.map_sliding_en", false);
+   try_declare.template operator()<int>("local_map.half_map_size", 100);
+   try_declare.template operator()<double>("local_map.sliding_thresh", 8.0);
+ 
++  try_declare.template operator()<bool>("local_map.lru_enabled", false);
++  try_declare.template operator()<int>("local_map.lru_capacity", 0);
++
+   // get parameter
+   node->get_parameter("publish.pub_plane_en", voxel_config.is_pub_plane_map_);
+   node->get_parameter("lio.max_layer", voxel_config.max_layer_);
+@@ -75,10 +78,12 @@ void loadVoxelConfig(rclcpp::Node::SharedPtr &node, VoxelMapConfig &voxel_config
+   node->get_parameter("lio.dept_err", voxel_config.dept_err_);
+   node->get_parameter("lio.layer_init_num", voxel_config.layer_init_num_);
+   node->get_parameter("lio.max_points_num", voxel_config.max_points_num_);
+-  node->get_parameter("lio.min_iterations", voxel_config.max_iterations_);
++  node->get_parameter("lio.max_iterations", voxel_config.max_iterations_);
+   node->get_parameter("local_map.map_sliding_en", voxel_config.map_sliding_en);
+   node->get_parameter("local_map.half_map_size", voxel_config.half_map_size);
+   node->get_parameter("local_map.sliding_thresh", voxel_config.sliding_thresh);
++  node->get_parameter("local_map.lru_enabled", voxel_config.lru_enabled);
++  node->get_parameter("local_map.lru_capacity", voxel_config.lru_capacity);
+ }
+ 
+ void VoxelOctoTree::init_plane(const std::vector<pointWithVar> &points, VoxelPlane *plane)
+@@ -96,23 +101,16 @@ void VoxelOctoTree::init_plane(const std::vector<pointWithVar> &points, VoxelPla
+   }
+   plane->center_ = plane->center_ / plane->points_size_;
+   plane->covariance_ = plane->covariance_ / plane->points_size_ - plane->center_ * plane->center_.transpose();
+-  Eigen::EigenSolver<Eigen::Matrix3d> es(plane->covariance_);
+-  Eigen::Matrix3cd evecs = es.eigenvectors();
+-  Eigen::Vector3cd evals = es.eigenvalues();
+-  Eigen::Vector3d evalsReal;
+-  evalsReal = evals.real();
+-  Eigen::Matrix3f::Index evalsMin, evalsMax;
+-  evalsReal.rowwise().sum().minCoeff(&evalsMin);
+-  evalsReal.rowwise().sum().maxCoeff(&evalsMax);
+-  int evalsMid = 3 - evalsMin - evalsMax;
+-  Eigen::Vector3d evecMin = evecs.real().col(evalsMin);
+-  Eigen::Vector3d evecMid = evecs.real().col(evalsMid);
+-  Eigen::Vector3d evecMax = evecs.real().col(evalsMax);
++  // The covariance is symmetric; eigenvalues and matching columns are in ascending order.
++  const Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> es(plane->covariance_);
++  const Eigen::Matrix3d &evecs = es.eigenvectors();
++  const Eigen::Vector3d &evals = es.eigenvalues();
++  constexpr int evalsMin = 0, evalsMid = 1, evalsMax = 2;
+   Eigen::Matrix3d J_Q;
+   J_Q << 1.0 / plane->points_size_, 0, 0, 0, 1.0 / plane->points_size_, 0, 0, 0, 1.0 / plane->points_size_;
+-  // && evalsReal(evalsMid) > 0.05
+-  //&& evalsReal(evalsMid) > 0.01
+-  if (evalsReal(evalsMin) < planer_threshold_)
++  // && evals(evalsMid) > 0.05
++  //&& evals(evalsMid) > 0.01
++  if (evals(evalsMin) < planer_threshold_)
+   {
+     for (int i = 0; i < points.size(); i++)
+     {
+@@ -120,11 +118,11 @@ void VoxelOctoTree::init_plane(const std::vector<pointWithVar> &points, VoxelPla
+       Eigen::Matrix3d F;
+       for (int m = 0; m < 3; m++)
+       {
+-        if (m != (int)evalsMin)
++        if (m != evalsMin)
+         {
+           Eigen::Matrix<double, 1, 3> F_m =
+-              (points[i].point_w - plane->center_).transpose() / ((plane->points_size_) * (evalsReal[evalsMin] - evalsReal[m])) *
+-              (evecs.real().col(m) * evecs.real().col(evalsMin).transpose() + evecs.real().col(evalsMin) * evecs.real().col(m).transpose());
++              (points[i].point_w - plane->center_).transpose() / ((plane->points_size_) * (evals[evalsMin] - evals[m])) *
++              (evecs.col(m) * evecs.col(evalsMin).transpose() + evecs.col(evalsMin) * evecs.col(m).transpose());
+           F.row(m) = F_m;
+         }
+         else
+@@ -134,18 +132,18 @@ void VoxelOctoTree::init_plane(const std::vector<pointWithVar> &points, VoxelPla
+           F.row(m) = F_m;
+         }
+       }
+-      J.block<3, 3>(0, 0) = evecs.real() * F;
++      J.block<3, 3>(0, 0) = evecs * F;
+       J.block<3, 3>(3, 0) = J_Q;
+       plane->plane_var_ += J * points[i].var * J.transpose();
+     }
+ 
+-    plane->normal_ << evecs.real()(0, evalsMin), evecs.real()(1, evalsMin), evecs.real()(2, evalsMin);
+-    plane->y_normal_ << evecs.real()(0, evalsMid), evecs.real()(1, evalsMid), evecs.real()(2, evalsMid);
+-    plane->x_normal_ << evecs.real()(0, evalsMax), evecs.real()(1, evalsMax), evecs.real()(2, evalsMax);
+-    plane->min_eigen_value_ = evalsReal(evalsMin);
+-    plane->mid_eigen_value_ = evalsReal(evalsMid);
+-    plane->max_eigen_value_ = evalsReal(evalsMax);
+-    plane->radius_ = sqrt(evalsReal(evalsMax));
++    plane->normal_ = evecs.col(evalsMin);
++    plane->y_normal_ = evecs.col(evalsMid);
++    plane->x_normal_ = evecs.col(evalsMax);
++    plane->min_eigen_value_ = evals(evalsMin);
++    plane->mid_eigen_value_ = evals(evalsMid);
++    plane->max_eigen_value_ = evals(evalsMax);
++    plane->radius_ = sqrt(evals(evalsMax));
+     plane->d_ = -(plane->normal_(0) * plane->center_(0) + plane->normal_(1) * plane->center_(1) + plane->normal_(2) * plane->center_(2));
+     plane->is_plane_ = true;
+     plane->is_update_ = true;
+@@ -388,7 +386,7 @@ void VoxelMapManager::StateEstimation(StatesGroup &state_propagat)
+     cross_mat_list_.push_back(point_crossmat);
+   }
+ 
+-  vector<pointWithVar>().swap(pv_list_);
++  pv_list_.clear();
+   pv_list_.resize(feats_down_size_);
+ 
+   int rematch_num = 0;
+@@ -401,15 +399,14 @@ void VoxelMapManager::StateEstimation(StatesGroup &state_propagat)
+   for (int iterCount = 0; iterCount < config_setting_.max_iterations_; iterCount++)
+   {
+     double total_residual = 0.0;
+-    pcl::PointCloud<pcl::PointXYZI>::Ptr world_lidar(new pcl::PointCloud<pcl::PointXYZI>);
+-    TransformLidar(state_.rot_end, state_.pos_end, feats_down_body_, world_lidar);
++    TransformLidar(state_.rot_end, state_.pos_end, feats_down_body_, world_lidar_);
+     M3D rot_var = state_.cov.block<3, 3>(0, 0);
+     M3D t_var = state_.cov.block<3, 3>(3, 3);
+     for (size_t i = 0; i < feats_down_body_->size(); i++)
+     {
+       pointWithVar &pv = pv_list_[i];
+       pv.point_b << feats_down_body_->points[i].x, feats_down_body_->points[i].y, feats_down_body_->points[i].z;
+-      pv.point_w << world_lidar->points[i].x, world_lidar->points[i].y, world_lidar->points[i].z;
++      pv.point_w << world_lidar_->points[i].x, world_lidar_->points[i].y, world_lidar_->points[i].z;
+ 
+       M3D cov = body_cov_list_[i];
+       M3D point_crossmat = cross_mat_list_[i];
+@@ -435,11 +432,16 @@ void VoxelMapManager::StateEstimation(StatesGroup &state_propagat)
+ 
+     /*** Computation of Measuremnt Jacobian matrix H and measurents covarience
+      * ***/
+-    MatrixXd Hsub(effct_feat_num_, 6);
+-    MatrixXd Hsub_T_R_inv(6, effct_feat_num_);
+-    VectorXd R_inv(effct_feat_num_);
+-    VectorXd meas_vec(effct_feat_num_);
+-    meas_vec.setZero();
++    // Only the active rows/columns enter the update; keep the backing storage for later iterations/scans.
++    if (Hsub_buffer_.rows() < effct_feat_num_)
++    {
++      Hsub_buffer_.resize(effct_feat_num_, 6);
++      Hsub_T_R_inv_buffer_.resize(6, effct_feat_num_);
++      meas_vec_buffer_.resize(effct_feat_num_);
++    }
++    auto Hsub = Hsub_buffer_.topRows(effct_feat_num_);
++    auto Hsub_T_R_inv = Hsub_T_R_inv_buffer_.leftCols(effct_feat_num_);
++    auto meas_vec = meas_vec_buffer_.head(effct_feat_num_);
+     for (int i = 0; i < effct_feat_num_; i++)
+     {
+       auto &ptpl = ptpl_list_[i];
+@@ -475,20 +477,19 @@ void VoxelMapManager::StateEstimation(StatesGroup &state_propagat)
+ 
+       double sigma_l = J_nq * ptpl_list_[i].plane_var_ * J_nq.transpose();
+ 
+-      R_inv(i) = 1.0 / (0.001 + sigma_l + ptpl_list_[i].normal_.transpose() * var * ptpl_list_[i].normal_);
+-      // R_inv(i) = 1.0 / (sigma_l + ptpl_list_[i].normal_.transpose() * var * ptpl_list_[i].normal_);
++      const double r_inv = 1.0 / (0.001 + sigma_l + ptpl_list_[i].normal_.transpose() * var * ptpl_list_[i].normal_);
++      // r_inv = 1.0 / (sigma_l + ptpl_list_[i].normal_.transpose() * var * ptpl_list_[i].normal_);
+ 
+       /*** calculate the Measuremnt Jacobian matrix H ***/
+       V3D A(point_crossmat * state_.rot_end.transpose() * ptpl_list_[i].normal_);
+       Hsub.row(i) << VEC_FROM_ARRAY(A), ptpl_list_[i].normal_[0], ptpl_list_[i].normal_[1], ptpl_list_[i].normal_[2];
+-      Hsub_T_R_inv.col(i) << A[0] * R_inv(i), A[1] * R_inv(i), A[2] * R_inv(i), ptpl_list_[i].normal_[0] * R_inv(i),
+-          ptpl_list_[i].normal_[1] * R_inv(i), ptpl_list_[i].normal_[2] * R_inv(i);
++      Hsub_T_R_inv.col(i) << A[0] * r_inv, A[1] * r_inv, A[2] * r_inv, ptpl_list_[i].normal_[0] * r_inv,
++          ptpl_list_[i].normal_[1] * r_inv, ptpl_list_[i].normal_[2] * r_inv;
+       meas_vec(i) = -ptpl_list_[i].dis_to_plane_;
+     }
+     EKF_stop_flg = false;
+     flg_EKF_converged = false;
+     /*** Iterative Kalman Filter Update ***/
+-    MatrixXd K(DIM_STATE, effct_feat_num_);
+     // auto &&Hsub_T = Hsub.transpose();
+     auto &&HTz = Hsub_T_R_inv * meas_vec;
+     // fout_dbg<<"HTz: "<<HTz<<endl;
+@@ -542,7 +543,7 @@ void VoxelMapManager::StateEstimation(StatesGroup &state_propagat)
+ void VoxelMapManager::TransformLidar(const Eigen::Matrix3d rot, const Eigen::Vector3d t, const PointCloudXYZI::Ptr &input_cloud,
+                                      pcl::PointCloud<pcl::PointXYZI>::Ptr &trans_cloud)
+ {
+-  pcl::PointCloud<pcl::PointXYZI>().swap(*trans_cloud);
++  trans_cloud->clear();
+   trans_cloud->reserve(input_cloud->size());
+   for (size_t i = 0; i < input_cloud->size(); i++)
+   {
+@@ -604,6 +605,11 @@ void VoxelMapManager::BuildVoxelMap()
+     {
+       VoxelOctoTree *octo_tree = new VoxelOctoTree(max_layer, 0, layer_init_num[0], max_points_num, planer_threshold);
+       voxel_map_[position] = octo_tree;
++      if (config_setting_.lru_enabled)
++      {
++        lru_order_.push_front(position);
++        lru_index_[position] = lru_order_.begin();
++      }
+       voxel_map_[position]->quater_length_ = voxel_size / 4;
+       voxel_map_[position]->voxel_center_[0] = (0.5 + position.x) * voxel_size;
+       voxel_map_[position]->voxel_center_[1] = (0.5 + position.y) * voxel_size;
+@@ -654,11 +660,21 @@ void VoxelMapManager::UpdateVoxelMap(const std::vector<pointWithVar> &input_poin
+     }
+     VOXEL_LOCATION position((int64_t)loc_xyz[0], (int64_t)loc_xyz[1], (int64_t)loc_xyz[2]);
+     auto iter = voxel_map_.find(position);
+-    if (iter != voxel_map_.end()) { voxel_map_[position]->UpdateOctoTree(p_v); }
++    if (iter != voxel_map_.end())
++    {
++      voxel_map_[position]->UpdateOctoTree(p_v);
++      if (config_setting_.lru_enabled)
++        lru_order_.splice(lru_order_.begin(), lru_order_, lru_index_.at(position));
++    }
+     else
+     {
+       VoxelOctoTree *octo_tree = new VoxelOctoTree(max_layer, 0, layer_init_num[0], max_points_num, planer_threshold);
+       voxel_map_[position] = octo_tree;
++      if (config_setting_.lru_enabled)
++      {
++        lru_order_.push_front(position);
++        lru_index_[position] = lru_order_.begin();
++      }
+       voxel_map_[position]->layer_init_num_ = layer_init_num;
+       voxel_map_[position]->quater_length_ = voxel_size / 4;
+       voxel_map_[position]->voxel_center_[0] = (0.5 + position.x) * voxel_size;
+@@ -667,6 +683,9 @@ void VoxelMapManager::UpdateVoxelMap(const std::vector<pointWithVar> &input_poin
+       voxel_map_[position]->UpdateOctoTree(p_v);
+     }
+   }
++  map_roots_before_ = map_roots_after_ = voxel_map_.size();
++  map_visited_ = map_erased_ = 0;
++  map_cleanup_ms_ = 0;
+ }
+ 
+ void VoxelMapManager::BuildResidualListOMP(std::vector<pointWithVar> &pv_list, std::vector<PointToPlane> &ptpl_list)
+@@ -676,19 +695,13 @@ void VoxelMapManager::BuildResidualListOMP(std::vector<pointWithVar> &pv_list, s
+   double sigma_num = config_setting_.sigma_num_;
+   std::mutex mylock;
+   ptpl_list.clear();
+-  std::vector<PointToPlane> all_ptpl_list(pv_list.size());
+-  std::vector<bool> useful_ptpl(pv_list.size());
+-  std::vector<size_t> index(pv_list.size());
+-  for (size_t i = 0; i < index.size(); ++i)
+-  {
+-    index[i] = i;
+-    useful_ptpl[i] = false;
+-  }
++  all_ptpl_list_.resize(pv_list.size());
++  useful_ptpl_.assign(pv_list.size(), false);
+   #ifdef MP_EN
+     omp_set_num_threads(MP_PROC_NUM);
+     #pragma omp parallel for
+   #endif
+-  for (int i = 0; i < index.size(); i++)
++  for (int i = 0; i < pv_list.size(); i++)
+   {
+     pointWithVar &pv = pv_list[i];
+     float loc_xyz[3];
+@@ -721,21 +734,21 @@ void VoxelMapManager::BuildResidualListOMP(std::vector<pointWithVar> &pv_list, s
+       if (is_sucess)
+       {
+         mylock.lock();
+-        useful_ptpl[i] = true;
+-        all_ptpl_list[i] = single_ptpl;
++        useful_ptpl_[i] = true;
++        all_ptpl_list_[i] = single_ptpl;
+         mylock.unlock();
+       }
+       else
+       {
+         mylock.lock();
+-        useful_ptpl[i] = false;
++        useful_ptpl_[i] = false;
+         mylock.unlock();
+       }
+     }
+   }
+-  for (size_t i = 0; i < useful_ptpl.size(); i++)
++  for (size_t i = 0; i < useful_ptpl_.size(); i++)
+   {
+-    if (useful_ptpl[i]) { ptpl_list.push_back(all_ptpl_list[i]); }
++    if (useful_ptpl_[i]) { ptpl_list.push_back(all_ptpl_list_[i]); }
+   }
+ }
+ 
+@@ -867,7 +880,7 @@ void VoxelMapManager::pubSinglePlane(visualization_msgs::msg::MarkerArray &plane
+                                      const float alpha, const Eigen::Vector3d rgb)
+ {
+   visualization_msgs::msg::Marker plane;
+-  plane.header.frame_id = "camera_init";
++  plane.header.frame_id = "odom";
+   plane.header.stamp = rclcpp::Time();
+   plane.ns = plane_ns;
+   plane.id = single_plane.id_;
+@@ -952,6 +965,26 @@ void VoxelMapManager::mapJet(double v, double vmin, double vmax, uint8_t &r, uin
+ 
+ void VoxelMapManager::mapSliding()
+ {
++  if (config_setting_.lru_enabled)
++  {
++    const double cleanup_start = omp_get_wtime();
++    // Evict after the complete frame update, never during point insertion.
++    while (voxel_map_.size() > static_cast<size_t>(config_setting_.lru_capacity))
++    {
++      const VOXEL_LOCATION key = lru_order_.back();
++      auto it = voxel_map_.find(key);
++      delete it->second;
++      voxel_map_.erase(it);
++      lru_index_.erase(key);
++      lru_order_.pop_back();
++      ++map_visited_;
++      ++map_erased_;
++    }
++    map_roots_after_ = voxel_map_.size();
++    map_cleanup_ms_ = (omp_get_wtime() - cleanup_start) * 1000.0;
++    return;
++  }
++
+   if((position_last_ - last_slide_position).norm() < config_setting_.sliding_thresh)
+   {
+     std::cout<<RED<<"[DEBUG]: Last sliding length "<<(position_last_ - last_slide_position).norm()<<RESET<<"\n";
+@@ -972,17 +1005,20 @@ void VoxelMapManager::mapSliding()
+                     (int64_t)loc_xyz[1] + config_setting_.half_map_size, (int64_t)loc_xyz[1] - config_setting_.half_map_size,
+                     (int64_t)loc_xyz[2] + config_setting_.half_map_size, (int64_t)loc_xyz[2] - config_setting_.half_map_size);
+   double t_sliding_end = omp_get_wtime();
++  map_roots_after_ = voxel_map_.size();
++  map_cleanup_ms_ = (t_sliding_end - t_sliding_start) * 1000.0;
++  std::cout<<RED<<"[DEBUG]: Delete "<<map_erased_<<" root voxels"<<RESET<<"\n";
+   std::cout<<RED<<"[DEBUG]: Map sliding using "<<t_sliding_end - t_sliding_start<<" secs"<<RESET<<"\n";
+   return;
+ }
+ 
+ void VoxelMapManager::clearMemOutOfMap(const int& x_max,const int& x_min,const int& y_max,const int& y_min,const int& z_max,const int& z_min )
+ {
+-  int delete_voxel_cout = 0;
+   // double delete_time = 0;
+   // double last_delete_time = 0;
+   for (auto it = voxel_map_.begin(); it != voxel_map_.end(); )
+   {
++    ++map_visited_;
+     const VOXEL_LOCATION& loc = it->first;
+     bool should_remove = loc.x > x_max || loc.x < x_min || loc.y > y_max || loc.y < y_min || loc.z > z_max || loc.z < z_min;
+     if (should_remove){
+@@ -990,11 +1026,11 @@ void VoxelMapManager::clearMemOutOfMap(const int& x_max,const int& x_min,const i
+       delete it->second;
+       it = voxel_map_.erase(it);
+       // delete_time += omp_get_wtime() - last_delete_time;
+-      delete_voxel_cout++;
++      ++map_erased_;
+     } else {
+       ++it;
+     }
+   }
+-  std::cout<<RED<<"[DEBUG]: Delete "<<delete_voxel_cout<<" root voxels"<<RESET<<"\n";
++
+   // std::cout<<RED<<"[DEBUG]: Delete "<<delete_voxel_cout<<" voxels using "<<delete_time<<" s"<<RESET<<"\n";
+ }

@@ -1,0 +1,63 @@
+{
+  "elevation_mapping_cupy": {
+    "repository": "https://github.com/leggedrobotics/elevation_mapping_cupy",
+    "upstream_commit": "f618dd8b2eb49db511601c0db780d073434859e2",
+    "upstream_tag": "v2.2.0",
+    "baseline_tag": "upstream-v2.2.0",
+    "local_import_commit": "0ebdd636a3a59d13dc84d143eee5e162e9e4c5fc",
+    "path": "third_party/elevation_mapping_cupy",
+    "source_changes": [
+      "elevation_mapping_cupy/config/core/core_param.yaml",
+      "elevation_mapping_cupy/elevation_mapping_cupy/elevation_mapping.py",
+      "elevation_mapping_cupy/elevation_mapping_cupy/elevation_mapping_node.py",
+      "elevation_mapping_cupy/elevation_mapping_cupy/fusion/__init__.py",
+      "elevation_mapping_cupy/elevation_mapping_cupy/fusion/fusion_manager.py",
+      "elevation_mapping_cupy/elevation_mapping_cupy/fusion/pointcloud_class_average.py",
+      "elevation_mapping_cupy/elevation_mapping_cupy/parameter.py",
+      "elevation_mapping_cupy/scripts/elevation_mapping_node.py"
+    ],
+    "mem_source": {
+      "repository": "https://github.com/leggedrobotics/elevation_mapping_cupy",
+      "commit": "20a8a26b67a995b43eb44c23568854d1fed82a52",
+      "copied_files": [
+        "elevation_mapping_cupy/elevation_mapping_cupy/fusion/__init__.py",
+        "elevation_mapping_cupy/elevation_mapping_cupy/fusion/fusion_manager.py",
+        "elevation_mapping_cupy/elevation_mapping_cupy/fusion/pointcloud_class_average.py"
+      ],
+      "changes": "Wire the official class-average probability fusion into ROS2; NaN unknown state; classify only near measured terrain without refusion of geometry; preserve rolling grid orientation and geometry timestamp."
+    },
+    "patch": "patches/elevation_mapping_cupy_mem.patch",
+    "patch_sha256": "2d2c8a20e2014d3f97f2cf838017880c0157854cd9138c0f0a4a171bd028942e",
+    "ros_integration_changes": [
+      "Exact-stamp TF waits up to 0.2 s with a dedicated official TF listener node/thread; single-threaded map execution; missing TF drops observation",
+      "GridMap origin equals stored quantized grid center",
+      "Geometry clock advances only after consuming geometry, not delayed semantic or TF-rejected input",
+      "Input acceptance, message age and conversion/TF/fusion/publication wall-time counters",
+      "Reliable point-cloud subscriptions match the three project publishers and retain large cloud fragments"
+    ],
+    "file_mode_changes": {
+      "elevation_mapping_cupy/scripts/elevation_mapping_node.py": "100644 -> 100755 (native ROS executable; ZIP import lost its executable bit)"
+    },
+    "modified_file_sha256": {
+      "elevation_mapping_cupy/config/core/core_param.yaml": "0ee610cf41ae2457bf7a79751ed4438307fcaa80929d5fd77ef3dcdd5905cdc0",
+      "elevation_mapping_cupy/elevation_mapping_cupy/elevation_mapping.py": "de9e13be3ad25c39760f261fe5a2a9db5bd4fdbef880f68df35a1da265514c53",
+      "elevation_mapping_cupy/elevation_mapping_cupy/elevation_mapping_node.py": "39715b26d1ba47f2c03dd31680a0a643a786f9c5f598f031cabe147ed38f25b1",
+      "elevation_mapping_cupy/elevation_mapping_cupy/fusion/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "elevation_mapping_cupy/elevation_mapping_cupy/fusion/fusion_manager.py": "b91645dbd8687d3425c5723f0feb0eb2b960b59fa1147d3c0ecdad5df32b1784",
+      "elevation_mapping_cupy/elevation_mapping_cupy/fusion/pointcloud_class_average.py": "3913bdea4935e1e35a7a891669d4038f37b54fed5037e9b6166fff43bfaabbd1",
+      "elevation_mapping_cupy/elevation_mapping_cupy/parameter.py": "bdc0baaeb728808ee3acf0a0770c752e15dd97f0750f14c8f7316487383ebdf5",
+      "elevation_mapping_cupy/scripts/elevation_mapping_node.py": "2e15c5dcaf07b42d1b8f49bb338ad2ff63338acd64bfe6f439d9388aea498ab2"
+    },
+    "license": "third_party/elevation_mapping_cupy/LICENSE (MIT); copied official fusion files retain their copyright/MIT headers",
+    "patched_commit": "50c4bf58869bd88dfe88aab1400170c464457241",
+    "patched_branch": "codex/outdoor-terrain"
+  },
+  "ros2_numpy": {
+    "repository": "https://github.com/Box-Robotics/ros2_numpy",
+    "upstream_commit": "1ee0d5b903ea11e440f0b02ccf0e6d1e3124aaa9",
+    "branch": "jazzy",
+    "baseline_tag": "upstream-base",
+    "path": "third_party/ros2_numpy",
+    "source_changes": []
+  }
+}

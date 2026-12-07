@@ -1,0 +1,47 @@
+<root BTCPP_format="4" main_tree_to_execute="MainTree">
+  <BehaviorTree ID="MainTree">
+    <Sequence name="NavigateRoot">
+      <Script code="force_replan := true"/>
+      <Script code="has_path := false"/>
+      <Script code="goal_changed := false"/>
+      <RecoveryNode number_of_retries="8" name="NavigateRecovery">
+        <PipelineSequence name="NavigateWithReplanning">
+          <RateController hz="1.0" name="RateControllerComputePathToPose">
+            <Fallback name="RetainOrReplanPath">
+              <!-- Validate only [0.65 m .. 12.0 m] AHEAD of nav_base on explicit
+                   obstacles (cost 253/254 only; UNKNOWN 255 is ignored) with a short
+                   1.5 s debounce so curb noise does not cause 1 Hz replan storms. -->
+              <CanReusePath path="{path}" goal="{goal}" force_replan="{force_replan}"
+                server_timeout="1000" base_frame="nav_base"
+                skip_start_distance_m="0.65" validation_horizon_m="12.0"
+                blocked_replan_cooldown_s="1.5" shortcut_period_s="0.0"
+                goal_changed="{goal_changed}"/>
+              <Sequence name="ComputeAndSmoothPath">
+                <ReportPhase phase="PLANNING" goal="{goal}"/>
+                <ComputePathToPose goal="{goal}" path="{raw_path}" planner_id="GridBased" error_code_id="{compute_path_error_code}"/>
+                <SmoothPath unsmoothed_path="{raw_path}" smoothed_path="{path}" smoother_id="route_smoother" error_code_id="{smoother_error_code}"/>
+                <Script code="force_replan := false"/>
+                <Script code="has_path := true"/>
+                <ReportPhase phase="FOLLOWING" goal="{goal}"/>
+              </Sequence>
+              <!-- If a periodic replan fails transiently for the same goal while we already
+                   have an active path (not in forced recovery), keep FollowPath running so
+                   MPPI can smoothly steer around local obstacles without hard-stopping. -->
+              <Sequence name="KeepActivePathOnTransientPlanFailure">
+                <ScriptCondition code="goal_changed == false"/>
+                <ScriptCondition code="has_path == true"/>
+                <ScriptCondition code="force_replan == false"/>
+              </Sequence>
+            </Fallback>
+          </RateController>
+          <FollowPath path="{path}" controller_id="FollowPath" error_code_id="{follow_path_error_code}"/>
+        </PipelineSequence>
+        <Sequence name="WaitAndReplanRecovery">
+          <ReportPhase phase="RECOVERING" goal="{goal}"/>
+          <Script code="force_replan := true"/>
+          <Wait wait_duration="0.4"/>
+        </Sequence>
+      </RecoveryNode>
+    </Sequence>
+  </BehaviorTree>
+</root>

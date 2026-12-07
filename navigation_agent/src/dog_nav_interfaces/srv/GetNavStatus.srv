@@ -1,0 +1,4 @@
+string task_id                  # empty = the active task, else the most recent one
+---
+bool found
+NavStatus status

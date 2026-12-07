@@ -1,0 +1,133 @@
+--- a/src/collision_checker.cpp
++++ b/src/collision_checker.cpp
+@@ -116,14 +116,13 @@
+ 
+   // Assumes setFootprint already set
+   center_cost_ = static_cast<float>(costmap_->getCost(
+-    static_cast<unsigned int>(x + 0.5f), static_cast<unsigned int>(y + 0.5f)));
++    static_cast<unsigned int>(x), static_cast<unsigned int>(y)));
+ 
+   if (!footprint_is_radius_) {
+     // if footprint, then we check for the footprint's points, but first see
+     // if the robot is even potentially in an inscribed collision
+-    if (center_cost_ < possible_collision_cost_ && possible_collision_cost_ > 0.0f) {
+-      return false;
+-    }
++    // Evaluate the actual continuous footprint. The coarse-grid center cost
++    // shortcut can miss a corner touching a lethal neighbouring cell.
+ 
+     // If its inscribed, in collision, or unknown in the middle,
+     // no need to even check the footprint, its invalid
+@@ -138,10 +137,19 @@
+     // if possible inscribed, need to check actual footprint pose.
+     // Use precomputed oriented footprints are done on initialization,
+     // offset by translation value to collision check
+-    double wx, wy;
+-    costmap_->mapToWorld(static_cast<double>(x), static_cast<double>(y), wx, wy);
++    // Match getWorldCoords(): continuous grid coordinates denote a boundary-
++    // based position. mapToWorld(unsigned) truncates and adds half a cell.
++    const double wx = costmap_->getOriginX() + x * costmap_->getResolution();
++    const double wy = costmap_->getOriginY() + y * costmap_->getResolution();
+     geometry_msgs::msg::Point new_pt;
+-    const nav2_costmap_2d::Footprint & oriented_footprint = oriented_footprints_[angle_bin];
++    nav2_costmap_2d::Footprint oriented_footprint;
++    const double angle = angle_bin * 2.0 * M_PI / angles_.size();
++    for (const auto & point : unoriented_footprint_) {
++      geometry_msgs::msg::Point rotated;
++      rotated.x = point.x * std::cos(angle) - point.y * std::sin(angle);
++      rotated.y = point.x * std::sin(angle) + point.y * std::cos(angle);
++      oriented_footprint.push_back(rotated);
++    }
+     nav2_costmap_2d::Footprint current_footprint;
+     current_footprint.reserve(oriented_footprint.size());
+     for (unsigned int i = 0; i < oriented_footprint.size(); ++i) {
+@@ -190,7 +198,7 @@
+ 
+ bool GridCollisionChecker::outsideRange(const unsigned int & max, const float & value)
+ {
+-  return value < 0.0f || value > max;
++  return value < 0.0f || value >= max;
+ }
+ 
+ }  // namespace nav2_smac_planner
+--- a/src/node_lattice.cpp
++++ b/src/node_lattice.cpp
+@@ -250,9 +250,9 @@
+   // If valid motion primitives are set, check intermediary poses > 1 cell apart
+   if (motion_primitive) {
+     const float & grid_resolution = motion_table.lattice_metadata.grid_resolution;
+-    const float & resolution_diag_sq = 2.0 * grid_resolution * grid_resolution;
+-    MotionPose last_pose(1e9, 1e9, 1e9, TurnDirection::UNKNOWN);
+-    MotionPose pose_dist(0.0, 0.0, 0.0, TurnDirection::UNKNOWN);
++
++
++
+ 
+     // Back out the initial node starting point to move motion primitive relative to
+     MotionPose initial_pose, prim_pose;
+@@ -262,10 +262,10 @@
+ 
+     for (auto it = motion_primitive->poses.begin(); it != motion_primitive->poses.end(); ++it) {
+       // poses are in metric coordinates from (0, 0), not grid space yet
+-      pose_dist = *it - last_pose;
++
+       // Avoid square roots by (hypot(x, y) > res) == (x*x+y*y > diag*diag)
+-      if (pose_dist._x * pose_dist._x + pose_dist._y * pose_dist._y > resolution_diag_sq) {
+-        last_pose = *it;
++      {  // Check every supplied pose, including in-place rotation samples.
++
+         // Convert primitive pose into grid space if it should be checked
+         prim_pose._x = initial_pose._x + (it->_x / grid_resolution);
+         prim_pose._y = initial_pose._y + (it->_y / grid_resolution);
+--- a/src/smac_planner_lattice.cpp
++++ b/src/smac_planner_lattice.cpp
+@@ -350,13 +350,39 @@
+   pose.pose.orientation.z = 0.0;
+   pose.pose.orientation.w = 1.0;
+ 
++  // A lattice node can lie up to one cell away from the requested pose. Include
++  // a dense, footprint-checked terminal connector so controller goal tolerance
++  // applies to the user's actual goal rather than accumulating grid tolerance.
++  auto connect_goal = [&]() {
++      const auto from = plan.poses.back().pose;
++      const double a0 = tf2::getYaw(from.orientation);
++      const double da = std::remainder(tf2::getYaw(goal.pose.orientation) - a0, 2 * M_PI);
++      const double dx = goal.pose.position.x - from.position.x;
++      const double dy = goal.pose.position.y - from.position.y;
++      const int steps = std::max(1, static_cast<int>(std::ceil(
++        std::max(std::hypot(dx, dy) / .025, std::abs(da) / .04))));
++      for (int i = 1; i <= steps; ++i) {
++        const double u = static_cast<double>(i) / steps;
++        auto p = plan.poses.back();
++        p.pose.position.x = from.position.x + u * dx;
++        p.pose.position.y = from.position.y + u * dy;
++        p.pose.orientation = nav2_util::geometry_utils::orientationAroundZAxis(a0 + u * da);
++        const double cost = _collision_checker.footprintCostAtPose(
++          p.pose.position.x, p.pose.position.y, a0 + u * da, _costmap_ros->getRobotFootprint());
++        if (cost >= nav2_costmap_2d::LETHAL_OBSTACLE) {
++          throw nav2_core::NoValidPathCouldBeFound("Exact goal connector is in collision");
++        }
++        plan.poses.push_back(p);
++      }
++    };
++
+   // Corner case of start and goal being on the same cell
+   if (std::floor(mx_start) == std::floor(mx_goal) &&
+     std::floor(my_start) == std::floor(my_goal))
+   {
+     pose.pose = start.pose;
+-    pose.pose.orientation = goal.pose.orientation;
+     plan.poses.push_back(pose);
++    connect_goal();
+ 
+     // Publish raw path for debug
+     if (_raw_plan_publisher->get_subscription_count() > 0) {
+@@ -427,6 +453,8 @@
+     plan.poses.push_back(pose);
+   }
+ 
++  connect_goal();
++
+   // Publish raw path for debug
+   if (_raw_plan_publisher->get_subscription_count() > 0) {
+     _raw_plan_publisher->publish(plan);

@@ -1,0 +1,5 @@
+<library path="snapshot_obstacle_layer">
+  <class type="outdoor_navigation::SnapshotObstacleLayer" base_class_type="nav2_costmap_2d::Layer">
+    <description>Snapshot obstacle layer marking the latest fresh point cloud without ray clearing.</description>
+  </class>
+</library>

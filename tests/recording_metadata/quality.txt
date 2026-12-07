@@ -1,0 +1,7 @@
+Result: needs_check | RGB 2877 / Depth 2877 | LiDAR 861317 packets, missing=1, kernel_drop=0
+Clock status: needs_check; actual cross-sensor accuracy: UNKNOWN
+LiDAR: packet gaps / parsing error / capture loss or unknown capture statistics
+Clock synchronization requires inspection
+Body IMU: missing/corrupt samples or discontinuity
+Body IMU: invalid mapping or missing clock probes
+Body IMU: 38400 samples, 200.00625035809344 Hz; common coverage: 191.913s

@@ -1,0 +1,95 @@
+# Lite3 overlay on nav2_params.yaml (loaded after it by robot.launch.py; same keys win).
+# Only robot-specific values live here. Values marked "confirm" are first estimates (manual 4.5 / 8.2).
+#   footprint      Unified CAD-aligned Lite3 footprint: covers static CAD [-0.417, +0.204] x [+-0.187]
+#                  plus walking leg stride margin: [[0.25, 0.22], [0.25, -0.22], [-0.46, -0.22], [-0.46, 0.22]],
+#                  with footprint_padding: 0.04 m (matches field_profile.py).
+#   speeds         start low, as lite3_base.yaml (the bridge clamps to its own limits anyway)
+#   obstacles      JT128 point cloud /sensors/lidar/points (mapping module's driver; frame and the
+#                  base_link -> lidar transform come from the mapping module)
+#   motion model   DiffDrive: only vx and wz are commanded, lateral motion stays 0 until tested
+
+controller_server:
+  ros__parameters:
+    progress_checker:
+      movement_time_allowance: 20.0   # slow dog (0.3 m/s, 0.4 rad/s turns): 10 s triggered a recovery
+    FollowPath:
+      vx_max: 0.3
+      vx_min: -0.1
+      vy_max: 0.0
+      wz_max: 0.4
+      ax_max: 3.5
+      ax_min: -3.5
+      ay_max: 2.4
+      ay_min: -2.4
+      az_max: 3.0
+      vx_std: 0.1
+      wz_std: 0.2
+      motion_model: "DiffDrive"
+      critics: ["ConstraintCritic", "FootprintCostCritic", "GoalCritic", "GoalAngleCritic",
+                "PathAlignCritic", "PathFollowCritic", "PathAngleCritic", "PreferForwardCritic"]
+
+local_costmap:
+  local_costmap:
+    ros__parameters:
+      footprint: "[[0.25, 0.24], [0.25, -0.24], [-0.47, -0.24], [-0.47, 0.24]]"
+      footprint_padding: 0.0
+      obstacle_layer:
+        observation_sources: lidar
+        lidar:
+          topic: /sensors/lidar/points
+          data_type: "PointCloud2"
+          min_obstacle_height: 0.15     # ignore the ground and low grass (confirm on site)
+          max_obstacle_height: 1.2
+          clearing: True
+          marking: True
+          raytrace_max_range: 8.0
+          raytrace_min_range: 0.0
+          obstacle_max_range: 6.0
+          obstacle_min_range: 0.4       # ignore returns from the dog's own body (confirm)
+      inflation_layer:
+        inflation_radius: 0.44
+
+global_costmap:
+  global_costmap:
+    ros__parameters:
+      footprint: "[[0.25, 0.24], [0.25, -0.24], [-0.47, -0.24], [-0.47, 0.24]]"
+      footprint_padding: 0.0
+      obstacle_layer:
+        observation_sources: lidar
+        lidar:
+          topic: /sensors/lidar/points
+          data_type: "PointCloud2"
+          min_obstacle_height: 0.15
+          max_obstacle_height: 1.2
+          clearing: True
+          marking: True
+          raytrace_max_range: 8.0
+          raytrace_min_range: 0.0
+          obstacle_max_range: 6.0
+          obstacle_min_range: 0.4
+      inflation_layer:
+        inflation_radius: 0.44
+
+behavior_server:
+  ros__parameters:
+    max_rotational_vel: 0.4
+    min_rotational_vel: 0.2
+    rotational_acc_lim: 1.0
+
+velocity_smoother:
+  ros__parameters:
+    max_velocity: [0.3, 0.0, 0.4]
+    min_velocity: [-0.1, 0.0, -0.4]
+    max_accel: [0.5, 0.0, 1.0]
+    max_decel: [-0.8, 0.0, -1.0]
+
+collision_monitor:
+  ros__parameters:
+    base_frame_id: "base_link"
+    observation_sources: ["lidar"]
+    lidar:
+      type: "pointcloud"
+      topic: "/sensors/lidar/points"
+      min_height: 0.15
+      max_height: 1.2
+      enabled: True

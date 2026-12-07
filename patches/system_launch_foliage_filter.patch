@@ -1,0 +1,39 @@
+--- a/application/launch/system.launch.py
++++ b/application/launch/system.launch.py
+@@ -34,6 +34,23 @@
+     # Counts real IMU samples. Short captures can explicitly use their measured
+     # initial stationary interval without changing the upstream 500-sample default.
+     lio_params["imu"]["imu_int_frame"] = int(LaunchConfiguration("imu_init_samples").perform(context))
++    # Optional foliage-filter & high-crop overrides (empty string preserves jt128_lio.yaml defaults).
++    ff_params = lio_params["preprocess"].setdefault("foliage_filter", {})
++    for arg_name, key in [
++        ("foliage_filter_enabled", "enabled"),
++        ("foliage_filter_low_objects", "enable_low_objects"),
++        ("foliage_filter_trunks", "enable_trunks"),
++        ("foliage_filter_log_stats", "log_stats"),
++    ]:
++        val = LaunchConfiguration(arg_name).perform(context).strip().lower()
++        if val in ("true", "false"):
++            ff_params[key] = (val == "true")
++    ff_stride = LaunchConfiguration("foliage_filter_stride").perform(context).strip()
++    if ff_stride:
++        ff_params["stride"] = int(ff_stride)
++    hc_val = LaunchConfiguration("high_crop_enabled").perform(context).strip().lower()
++    if hc_val in ("true", "false"):
++        lio_params["preprocess"]["high_crop_enabled"] = (hc_val == "true")
+     actions = []
+     for transform in extrinsics["transforms"]:
+         t, q = transform["translation"], transform["quaternion"]
+@@ -81,6 +98,12 @@
+         DeclareLaunchArgument("lio", default_value="true"),
+         DeclareLaunchArgument("navigation_outputs", default_value="false"),
+         DeclareLaunchArgument("imu_init_samples", default_value="500"),
++        DeclareLaunchArgument("foliage_filter_enabled", default_value="", description="Override preprocess.foliage_filter.enabled (true/false; empty keeps YAML)"),
++        DeclareLaunchArgument("foliage_filter_low_objects", default_value="", description="Override preprocess.foliage_filter.enable_low_objects (true/false; empty keeps YAML)"),
++        DeclareLaunchArgument("foliage_filter_trunks", default_value="", description="Override preprocess.foliage_filter.enable_trunks (true/false; empty keeps YAML)"),
++        DeclareLaunchArgument("foliage_filter_stride", default_value="", description="Override preprocess.foliage_filter.stride (integer >= 1; empty keeps YAML)"),
++        DeclareLaunchArgument("foliage_filter_log_stats", default_value="", description="Override preprocess.foliage_filter.log_stats (true/false; empty keeps YAML)"),
++        DeclareLaunchArgument("high_crop_enabled", default_value="", description="Override preprocess.high_crop_enabled (true/false; empty keeps YAML)"),
+         DeclareLaunchArgument("elevation", default_value="true"),
+         DeclareLaunchArgument("semantics", default_value="true"),
+         DeclareLaunchArgument("annotations", default_value="true"),

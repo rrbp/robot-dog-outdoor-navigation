@@ -1,0 +1,19 @@
+[Unit]
+Description=Read-only Lite3 IMU relay for benchmark recorder
+After=network.target
+
+[Service]
+User=ysc
+ExecStart=/usr/bin/python3 -I /usr/local/lib/build-bench-imu/imu_relay.py --allow 192.168.1.210 --allow 127.0.0.1
+AmbientCapabilities=CAP_NET_RAW
+CapabilityBoundingSet=CAP_NET_RAW
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_INET AF_PACKET AF_UNIX
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

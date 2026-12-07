@@ -1,0 +1,107 @@
+# JT128 + body IMU, LIO-only. Visual state estimation is disabled.
+# I <- L follows scripts/live/fast_livo_current.yaml: nominal yaw +90 degrees,
+# IMU-box-centre proxy translation. This is NOT a measured dynamic calibration.
+# base_link is located at that IMU origin and uses body forward/left/up axes.
+/**:
+  ros__parameters:
+    common:
+      lid_topic: /sensors/lidar/points
+      imu_topic: /sensors/imu/data
+      img_en: 0
+      lidar_en: 1
+      ros_driver_bug_fix: false
+    extrin_calib:
+      extrinsic_T: [0.10011, 0.0, 0.09874]
+      extrinsic_R: [0.0, -1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+    time_offset:
+      imu_time_offset: 0.0
+    preprocess:
+      lidar_type: 7  # JT128: timestamp=float64 absolute UTC seconds, ring=uint16
+      scan_line: 128
+      scan_rate: 10
+      point_filter_num: 4
+      # Replaced by plane_grow_z2 (je1 + GroundSlope + Scheme 2 med); keep disabled by default.
+      high_crop_enabled: false
+      high_crop_min_z: 8.0
+      high_crop_min_elevation_deg: 30.0
+      filter_size_surf: 0.1
+      adaptive_enabled: true
+      adaptive_target_points_per_second: 45000.0
+      adaptive_max_leaf: 0.5
+      blind: 0.5
+      feature_extract_enabled: false
+      # Active default geometry-aware preprocessing: je1 plane growing (seed_stride=3) +
+      # radial-slope ground tracing + Scheme 2 med low-zone smooth-normal filtering (z <= 2.0 m).
+      # Validated on full 720s 1x outdoor replay (25.3 ms combined, 0.35 m max 2-lap |dZ|, 735 MiB RSS).
+      plane_grow_z2:
+        enabled: true
+        stride: 1
+        log_stats: true
+        tol_rel: 0.006
+        min_area_m2: 1.00
+        min_plane_pts: 20
+        z_keep_below: 2.0
+        jump_empty: true
+        low_zone_mode: 2
+        s2_quad_cos: 0.82
+        s2_grow_cos: 0.90
+        s2_min_area: 0.15
+        s2_min_pts: 12
+      # Legacy multi-channel range-image foliage filter (superseded by plane_grow_z2).
+      foliage_filter:
+        enabled: false
+        stride: 1
+        log_stats: false
+        enable_ground: true
+        enable_planes: true
+        enable_trunks: true
+        enable_low_objects: true
+        wall_min_area: 0.32
+        wall_high_near_min_area: 0.90
+        high_plane_min_area: 3.2
+        trunk_max_radius: 0.28
+        trunk_min_height: 0.90
+        trunk_min_isolation: 0.62
+        low_obj_max_z_above_ground: 2.10
+        low_obj_min_smooth_ratio: 0.58
+    imu:
+      imu_en: true
+      imu_int_frame: 500  # Upstream counts IMU samples; ~2.5 s at recorded 200 Hz.
+      gravity_est_en: true
+      ba_bg_est_en: true
+      acc_cov: 0.3
+      gyr_cov: 0.05
+    vio:
+      exposure_estimate_en: false
+    lio:
+      max_iterations: 3
+      dept_err: 0.02
+      beam_err: 0.05
+      min_eigen_value: 0.0025
+      voxel_size: 0.5
+      max_layer: 2
+      max_points_num: 30
+      layer_init_num: [5, 5, 5, 5, 5]
+    local_map:
+      map_sliding_en: true
+      # Frame-end root-voxel eviction replaces the native spatial sweep.
+      lru_enabled: true
+      lru_capacity: 60000
+      half_map_size: 100  # voxel indices; 100 * 0.5 m = 50 m half-width
+      sliding_thresh: 8.0
+    uav:
+      imu_rate_odom: false
+      gravity_align_en: true
+    publish:
+      dense_map_en: true
+      path_en: false  # Avoid accumulating an unbounded full-session path.
+      pub_effect_point_en: false
+      pub_plane_en: false
+    debug:
+      file_logs_en: false
+    evo:
+      pose_output_en: false
+    pcd_save:
+      pcd_save_en: false
+      colmap_output_en: false
+      interval: -1

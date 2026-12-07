@@ -1,0 +1,1609 @@
+--- a/application/config/lite3_field.yaml
++++ b/application/config/lite3_field.yaml
+@@ -3,12 +3,18 @@
+ #   [[0.25, 0.22], [0.25, -0.22], [-0.46, -0.22], [-0.46, 0.22]], padding: 0.04 m.
+ # UDP 0x0140 / 0x0145 accept |vx| <= 1.0 and |vy| <= 0.5:
+ # https://developer.deeprobotics.cn/docs/lite3/interfaces/control/state/
++
++# Master toggle for v3 smooth straight-line & responsive obstacle-avoidance profile.
++# Set to false to instantly revert Nav2 planner/smoother/costmap/MPPI params to v2 baseline.
++nav_smooth_v3: true
++
+ max_vx: 1.0
+ max_gear_vx: 1.5
+ speed_gear: "medium"
+-# Lite3 UDP accepts |vy| <= 0.5; set to 0.25 for smooth Omni MPPI side-stepping/avoidance.
++# Lite3 UDP accepts |vy| <= 0.5; 0.20 allows smooth Omni sidestepping around obstacles
++# while minimizing unintended lateral crab-drift on straight roads (v2 baseline: 0.25).
+ # Edit to 0.0 if pure DiffDrive motion model is desired.
+-max_vy: 0.25
++max_vy: 0.20
+ max_wz: 0.65
+ # MPPI forward sampling spread (m/s); checked at ordinary and optional fast caps.
+ mppi_vx_std: 0.30
+--- a/application/outdoor_navigation/field_profile.py
++++ b/application/outdoor_navigation/field_profile.py
+@@ -21,6 +21,7 @@
+     base_path = bringup / "lite3_base.yaml"
+     profile = yaml.safe_load(profile_path.read_text())
+ 
++    nav_smooth_v3 = bool(profile.get("nav_smooth_v3", True))
+     vx = float(profile["max_vx"])
+     vy = float(profile.get("max_vy", 0.0))
+     wz = float(profile["max_wz"])
+@@ -32,6 +33,240 @@
+     prune_distance = round(max(2.0, horizon * hypot(vx, vy) + 0.5), 4)
+     min_vy = -vy if vy > 0.0 else 0.0
+ 
++    if nav_smooth_v3:
++        # v3 smooth straight-line & responsive obstacle-avoidance profile:
++        # - A* global planning on 6.36M-cell global costmap (5-15x faster than Dijkstra)
++        # - Stronger SimpleSmoother straightening (w_data=0.15, w_smooth=0.45)
++        # - Calibrated inflation (global 0.65m / 4.5, local 0.55m / 5.0) so 1.1m+ passable gaps stay open
++        # - PathAngleCritic + LateralDampingCritic to eliminate straight-road swaying
++        # - SAT fast-path in FootprintCostCritic + O(K) sparse clear + dirty-rect global costmap updates
++        planner_use_astar = True
++        smoother_cfg = {
++            "plugin": "nav2_smoother::SimpleSmoother",
++            "tolerance": 1.0e-10,
++            "max_its": 1000,
++            "w_data": 0.15,
++            "w_smooth": 0.45,
++            "do_refinement": True,
++        }
++        failure_tolerance = 0.8
++        required_movement_radius = 0.40
++        batch_size = 1600
++        vy_std = 0.08 if vy > 0.0 else 0.0
++        wz_std = 0.18
++        critics = [
++            "DynamicOmniConstraintCritic",
++            "FootprintCostCritic",
++            "GoalCritic",
++            "GoalAngleCritic",
++            "PathAlignCritic",
++            "PathFollowCritic",
++            "PathAngleCritic",
++            "LateralDampingCritic",
++            "PreferForwardCritic",
++            "TwirlingCritic",
++        ]
++        follow_path_critics = {
++            "DynamicOmniConstraintCritic": {
++                "enabled": True,
++                "cost_power": 1,
++                "cost_weight": 4.0,
++            },
++            "FootprintCostCritic": {
++                "enabled": True,
++                "cost_power": 1,
++                "cost_weight": 3.0,
++                "near_collision_cost": 253,
++                "critical_cost": 200.0,
++                "collision_cost": 1000000.0,
++                "near_goal_distance": 1.0,
++                "trajectory_point_step": 2,
++                "skip_initial_steps": 2,
++                "use_sat_fast_path": True,
++            },
++            "PathAlignCritic": {
++                "enabled": True,
++                "cost_power": 1,
++                "cost_weight": 12.0,
++                "max_path_occupancy_ratio": 0.07,
++                "trajectory_point_step": 4,
++                "threshold_to_consider": 0.5,
++                "offset_from_furthest": 20,
++                "use_path_orientations": False,
++            },
++            "PathFollowCritic": {
++                "enabled": True,
++                "cost_power": 1,
++                "cost_weight": 7.0,
++                "offset_from_furthest": 18,
++                "threshold_to_consider": 1.4,
++            },
++            "PathAngleCritic": {
++                "enabled": True,
++                "cost_power": 1,
++                "cost_weight": 3.5,
++                "offset_from_furthest": 12,
++                "threshold_to_consider": 0.5,
++                "max_angle_to_furthest": 0.785,
++                "mode": 0,
++            },
++            "LateralDampingCritic": {
++                "enabled": True,
++                "cost_weight": 10.0,
++                "response_delay": 0.30,
++                "lateral_vel_weight": 0.20,
++                "trajectory_point_step": 4,
++            },
++            "GoalCritic": {
++                "enabled": True,
++                "cost_power": 1,
++                "cost_weight": 5.0,
++                "threshold_to_consider": 1.4,
++            },
++            "GoalAngleCritic": {
++                "enabled": True,
++                "cost_power": 1,
++                "cost_weight": 4.0,
++                "threshold_to_consider": 0.6,
++            },
++            "PreferForwardCritic": {
++                "enabled": True,
++                "cost_power": 1,
++                "cost_weight": 8.0,
++                "threshold_to_consider": 0.5,
++            },
++            "TwirlingCritic": {
++                "enabled": True,
++                "cost_power": 1,
++                "cost_weight": 10.0,
++            },
++        }
++        global_update_freq = 2.0
++        global_send_full = False
++        global_inflation = {"plugin": "nav2_costmap_2d::InflationLayer", "inflation_radius": 0.65, "cost_scaling_factor": 4.5}
++        local_inflation = {"plugin": "nav2_costmap_2d::InflationLayer", "inflation_radius": 0.55, "cost_scaling_factor": 5.0}
++        use_sparse_clear = True
++        fallback_latest_tf = True
++    else:
++        # Exact classmate nav_v2 baseline (toggleable via nav_smooth_v3: false)
++        planner_use_astar = False
++        smoother_cfg = {
++            "plugin": "nav2_smoother::SimpleSmoother",
++            "tolerance": 1.0e-10,
++            "max_its": 1000,
++            "do_refinement": True,
++        }
++        failure_tolerance = 0.3
++        required_movement_radius = 0.5
++        batch_size = 1200
++        vy_std = 0.15 if vy > 0.0 else 0.0
++        wz_std = 0.25
++        critics = [
++            "DynamicOmniConstraintCritic",
++            "FootprintCostCritic",
++            "GoalCritic",
++            "GoalAngleCritic",
++            "PathAlignCritic",
++            "PathFollowCritic",
++            "PreferForwardCritic",
++            "TwirlingCritic",
++        ]
++        follow_path_critics = {
++            "DynamicOmniConstraintCritic": {
++                "enabled": True,
++                "cost_power": 1,
++                "cost_weight": 4.0,
++            },
++            "FootprintCostCritic": {
++                "enabled": True,
++                "cost_power": 1,
++                "cost_weight": 4.0,
++                "near_collision_cost": 253,
++                "critical_cost": 300.0,
++                "collision_cost": 1000000.0,
++                "near_goal_distance": 1.0,
++                "trajectory_point_step": 2,
++                "skip_initial_steps": 1,
++                "use_sat_fast_path": False,
++            },
++            "PathAlignCritic": {
++                "enabled": True,
++                "cost_power": 1,
++                "cost_weight": 16.0,
++                "max_path_occupancy_ratio": 0.07,
++                "trajectory_point_step": 4,
++                "threshold_to_consider": 0.5,
++                "offset_from_furthest": 15,
++                "use_path_orientations": False,
++            },
++            "PathFollowCritic": {
++                "enabled": True,
++                "cost_power": 1,
++                "cost_weight": 6.0,
++                "offset_from_furthest": 5,
++                "threshold_to_consider": 1.4,
++            },
++            "GoalCritic": {
++                "enabled": True,
++                "cost_power": 1,
++                "cost_weight": 5.0,
++                "threshold_to_consider": 1.4,
++            },
++            "GoalAngleCritic": {
++                "enabled": True,
++                "cost_power": 1,
++                "cost_weight": 4.0,
++                "threshold_to_consider": 0.6,
++            },
++            "PreferForwardCritic": {
++                "enabled": True,
++                "cost_power": 1,
++                "cost_weight": 6.0,
++                "threshold_to_consider": 0.5,
++            },
++            # Verified against Nav2 Jazzy 1.3.13 libmppi_critics.so: uses cost_power/cost_weight.
++            "TwirlingCritic": {
++                "enabled": True,
++                "cost_power": 1,
++                "cost_weight": 8.0,
++            },
++        }
++        global_update_freq = 1.0
++        global_send_full = True
++        global_inflation = {"plugin": "nav2_costmap_2d::InflationLayer", "inflation_radius": 1.0, "cost_scaling_factor": 2.5}
++        local_inflation = {"plugin": "nav2_costmap_2d::InflationLayer", "inflation_radius": 0.65, "cost_scaling_factor": 3.5}
++        use_sparse_clear = False
++        fallback_latest_tf = False
++
++    follow_path = {
++        "plugin": "nav2_mppi_controller::MPPIController",
++        "time_steps": time_steps,
++        "model_dt": model_dt,
++        "batch_size": batch_size,
++        "iteration_count": 1,
++        "temperature": 0.3,
++        "gamma": 0.015,
++        "regenerate_noises": True,
++        "transform_tolerance": 0.1,
++        "visualize": False,
++        "motion_model": motion_model,
++        "vx_max": vx,
++        "vx_min": -0.15,
++        "vy_max": vy,
++        "wz_max": wz,
++        "vx_std": vx_std,
++        "vy_std": vy_std,
++        "wz_std": wz_std,
++        "ax_max": 0.8,
++        "ax_min": -1.5,
++        "ay_max": 0.6,
++        "ay_min": -0.6,
++        "az_max": 1.5,
++        "prune_distance": prune_distance,
++        "critics": critics,
++    }
++    follow_path.update(follow_path_critics)
++
+     robot = {
+         "bt_navigator": {
+             "ros__parameters": {
+@@ -47,7 +282,7 @@
+                 "GridBased": {
+                     "plugin": "nav2_navfn_planner::NavfnPlanner",
+                     "allow_unknown": False,
+-                    "use_astar": False,
++                    "use_astar": planner_use_astar,
+                     "tolerance": 0.5,
+                 },
+             }
+@@ -56,12 +291,7 @@
+             "ros__parameters": {
+                 "robot_base_frame": "nav_base",
+                 "smoother_plugins": ["route_smoother"],
+-                "route_smoother": {
+-                    "plugin": "nav2_smoother::SimpleSmoother",
+-                    "tolerance": 1.0e-10,
+-                    "max_its": 1000,
+-                    "do_refinement": True,
+-                },
++                "route_smoother": smoother_cfg,
+             }
+         },
+         "controller_server": {
+@@ -69,7 +299,7 @@
+                 "controller_frequency": 20.0,
+                 "costmap_update_timeout": 0.30,
+                 "odom_topic": "/navigation/odom",
+-                "failure_tolerance": 0.3,
++                "failure_tolerance": failure_tolerance,
+                 "min_x_velocity_threshold": 0.001,
+                 "min_y_velocity_threshold": 0.001,
+                 "min_theta_velocity_threshold": 0.001,
+@@ -78,7 +308,7 @@
+                 "controller_plugins": ["FollowPath"],
+                 "progress_checker": {
+                     "plugin": "nav2_controller::SimpleProgressChecker",
+-                    "required_movement_radius": 0.5,
++                    "required_movement_radius": required_movement_radius,
+                     "movement_time_allowance": 15.0,
+                 },
+                 "general_goal_checker": {
+@@ -87,99 +317,7 @@
+                     "xy_goal_tolerance": 0.35,
+                     "yaw_goal_tolerance": 0.35,
+                 },
+-                "FollowPath": {
+-                    "plugin": "nav2_mppi_controller::MPPIController",
+-                    "time_steps": time_steps,
+-                    "model_dt": model_dt,
+-                    "batch_size": 1200,
+-                    "iteration_count": 1,
+-                    "temperature": 0.3,
+-                    "gamma": 0.015,
+-                    "regenerate_noises": True,
+-                    "transform_tolerance": 0.1,
+-                    "visualize": False,
+-                    "motion_model": motion_model,
+-                    "vx_max": vx,
+-                    "vx_min": -0.15,
+-                    "vy_max": vy,
+-                    "wz_max": wz,
+-                    "vx_std": vx_std,
+-                    "vy_std": 0.15 if vy > 0.0 else 0.0,
+-                    "wz_std": 0.25,
+-                    "ax_max": 0.8,
+-                    "ax_min": -1.5,
+-                    "ay_max": 0.6,
+-                    "ay_min": -0.6,
+-                    "az_max": 1.5,
+-                    "prune_distance": prune_distance,
+-                    "critics": [
+-                        "DynamicOmniConstraintCritic",
+-                        "FootprintCostCritic",
+-                        "GoalCritic",
+-                        "GoalAngleCritic",
+-                        "PathAlignCritic",
+-                        "PathFollowCritic",
+-                        "PreferForwardCritic",
+-                        "TwirlingCritic",
+-                    ],
+-                    "DynamicOmniConstraintCritic": {
+-                        "enabled": True,
+-                        "cost_power": 1,
+-                        "cost_weight": 4.0,
+-                    },
+-                    "FootprintCostCritic": {
+-                        "enabled": True,
+-                        "cost_power": 1,
+-                        "cost_weight": 4.0,
+-                        "near_collision_cost": 253,
+-                        "critical_cost": 300.0,
+-                        "collision_cost": 1000000.0,
+-                        "near_goal_distance": 1.0,
+-                        "trajectory_point_step": 2,
+-                        "skip_initial_steps": 1,
+-                    },
+-                    "PathAlignCritic": {
+-                        "enabled": True,
+-                        "cost_power": 1,
+-                        "cost_weight": 16.0,
+-                        "max_path_occupancy_ratio": 0.07,
+-                        "trajectory_point_step": 4,
+-                        "threshold_to_consider": 0.5,
+-                        "offset_from_furthest": 15,
+-                        "use_path_orientations": False,
+-                    },
+-                    "PathFollowCritic": {
+-                        "enabled": True,
+-                        "cost_power": 1,
+-                        "cost_weight": 6.0,
+-                        "offset_from_furthest": 5,
+-                        "threshold_to_consider": 1.4,
+-                    },
+-                    "GoalCritic": {
+-                        "enabled": True,
+-                        "cost_power": 1,
+-                        "cost_weight": 5.0,
+-                        "threshold_to_consider": 1.4,
+-                    },
+-                    "GoalAngleCritic": {
+-                        "enabled": True,
+-                        "cost_power": 1,
+-                        "cost_weight": 4.0,
+-                        "threshold_to_consider": 0.6,
+-                    },
+-                    "PreferForwardCritic": {
+-                        "enabled": True,
+-                        "cost_power": 1,
+-                        "cost_weight": 6.0,
+-                        "threshold_to_consider": 0.5,
+-                    },
+-                    # Verified against Nav2 Jazzy 1.3.13 libmppi_critics.so: uses cost_power/cost_weight.
+-                    "TwirlingCritic": {
+-                        "enabled": True,
+-                        "cost_power": 1,
+-                        "cost_weight": 8.0,
+-                    },
+-                },
++                "FollowPath": follow_path,
+             }
+         },
+         "global_costmap": {
+@@ -188,10 +326,10 @@
+                     "global_frame": "map",
+                     "robot_base_frame": "nav_base",
+                     "resolution": 0.10,
+-                    "update_frequency": 1.0,
++                    "update_frequency": global_update_freq,
+                     "publish_frequency": 1.0,
+                     "track_unknown_space": True,
+-                    "always_send_full_costmap": True,
++                    "always_send_full_costmap": global_send_full,
+                     "footprint": FOOTPRINT,
+                     "footprint_padding": FOOTPRINT_PADDING,
+                     "plugins": ["static_layer", "persistent_layer", "dynamic_layer", "inflation_layer"],
+@@ -201,22 +339,23 @@
+                         "subscribe_to_updates": False,
+                         "confirmed_free_topic": "/navigation/traversability/confirmed_free",
+                         "unlock_ttl_s": 15.0,
++                        "fallback_latest_tf": fallback_latest_tf,
+                     },
+                     "persistent_layer": {
+                         "plugin": "outdoor_navigation::SnapshotObstacleLayer",
+                         "topic": "/navigation/traversability/persistent_obstacles",
+                         "observation_timeout_s": 2.0,
++                        "use_sparse_clear": use_sparse_clear,
++                        "fallback_latest_tf": fallback_latest_tf,
+                     },
+                     "dynamic_layer": {
+                         "plugin": "outdoor_navigation::SnapshotObstacleLayer",
+                         "topic": "/navigation/traversability/dynamic_obstacles",
+                         "observation_timeout_s": 1.5,
++                        "use_sparse_clear": use_sparse_clear,
++                        "fallback_latest_tf": fallback_latest_tf,
+                     },
+-                    "inflation_layer": {
+-                        "plugin": "nav2_costmap_2d::InflationLayer",
+-                        "inflation_radius": 1.0,
+-                        "cost_scaling_factor": 2.5,
+-                    },
++                    "inflation_layer": global_inflation,
+                 }
+             }
+         },
+@@ -239,17 +378,17 @@
+                         "plugin": "outdoor_navigation::SnapshotObstacleLayer",
+                         "topic": "/navigation/traversability/persistent_obstacles",
+                         "observation_timeout_s": 2.0,
++                        "use_sparse_clear": use_sparse_clear,
++                        "fallback_latest_tf": fallback_latest_tf,
+                     },
+                     "dynamic_layer": {
+                         "plugin": "outdoor_navigation::SnapshotObstacleLayer",
+                         "topic": "/navigation/traversability/dynamic_obstacles",
+                         "observation_timeout_s": 1.5,
++                        "use_sparse_clear": use_sparse_clear,
++                        "fallback_latest_tf": fallback_latest_tf,
+                     },
+-                    "inflation_layer": {
+-                        "plugin": "nav2_costmap_2d::InflationLayer",
+-                        "inflation_radius": 0.65,
+-                        "cost_scaling_factor": 3.5,
+-                    },
++                    "inflation_layer": local_inflation,
+                 }
+             }
+         },
+@@ -315,12 +454,14 @@
+             "nominal_speed": str(vx),
+         },
+         {
++            "nav_smooth_v3": nav_smooth_v3,
+             "max_vx_m_s": vx,
+             "max_vy_m_s": vy,
+             "max_wz_rad_s": wz,
+             "motion_model": motion_model,
+             "controller": "MPPIController",
+             "planner": "NavfnPlanner",
++            "planner_use_astar": planner_use_astar,
+             "max_diagonal_speed_m_s": hypot(vx, vy),
+             "reverse_limit_m_s": 0.15,
+             "mppi_prediction_s": horizon,
+--- a/application/outdoor_navigation/traversability_25d_core.py
++++ b/application/outdoor_navigation/traversability_25d_core.py
+@@ -47,6 +47,16 @@
+     return _erode3x3(_dilate3x3(mask))
+ 
+ 
++def _has_any_neighbor8(mask: np.ndarray) -> np.ndarray:
++    """True where at least one of the 8 surrounding neighbors is True."""
++    p = np.pad(mask, 1, mode='constant', constant_values=False)
++    return (
++        p[:-2, :-2] | p[:-2, 1:-1] | p[:-2, 2:] |
++        p[1:-1, :-2]               | p[1:-1, 2:] |
++        p[2:, :-2]  | p[2:, 1:-1]  | p[2:, 2:]
++    )
++
++
+ def _shift_slices(size: int, delta: int) -> tuple[slice, slice]:
+     """Return (dst_slice, src_slice) for shifting a 1D array by +delta origin cells."""
+     if delta >= 0:
+@@ -66,10 +76,10 @@
+         lidar_range_max: float = 8.0,
+         rgbd_range_min: float = 0.25,
+         rgbd_range_max: float = 4.2,
+-        # Robot body box filter in robot body frame (metres)
+-        body_front_m: float = 0.40,
+-        body_rear_m: float = 0.40,
+-        body_half_width_m: float = 0.28,
++        # Robot body box filter in robot body frame (metres, aligned to CAD [-0.46,+0.25] + 0.04 pad)
++        body_front_m: float = 0.35,
++        body_rear_m: float = 0.50,
++        body_half_width_m: float = 0.27,
+         # Ground estimation parameters
+         nominal_lidar_height_m: float = 0.44,
+         z_ref_ring_min_m: float = 0.45,
+@@ -90,11 +100,12 @@
+         step_span_cells: tuple[int, ...] = (1, 2, 3),
+         # Above-ground obstacle parameters
+         dyn_min_z: float = 0.15,
+-        dyn_max_z: float = 1.00,
++        dyn_max_z: float = 0.75,
+         dyn_min_points: int = 1,
+         dyn_ttl_s: float = 0.45,
+         persistent_obs_ttl_s: float = 12.0,
+         persistent_clear_frames: int = 2,
++        despeckle_obstacles: bool = True,
+     ) -> None:
+         if grid_size_m <= 0.0 or resolution <= 0.0:
+             raise ValueError('grid_size_m and resolution must be positive')
+@@ -137,6 +148,7 @@
+         self.dyn_ttl_ns = int(round(dyn_ttl_s * 1e9))
+         self.persistent_obs_ttl_ns = int(round(persistent_obs_ttl_s * 1e9))
+         self.persistent_clear_frames = int(persistent_clear_frames)
++        self.despeckle_obstacles = bool(despeckle_obstacles)
+ 
+         # Integer world-cell origin of grid index (0, 0). Initialized on first update.
+         self.origin_ix: int | None = None
+@@ -150,6 +162,7 @@
+         self.obs_stamp_ns = np.full(shape, -1, dtype=np.int64)
+         self.obs_is_dynamic = np.zeros(shape, dtype=bool)
+         self.obs_clear_streak = np.zeros(shape, dtype=np.uint8)
++        self.obs_hits = np.zeros(shape, dtype=np.uint8)
+ 
+         # Reusable scratch buffers
+         n_flat = self.grid_cells * self.grid_cells
+@@ -175,6 +188,7 @@
+         self.obs_stamp_ns.fill(-1)
+         self.obs_is_dynamic.fill(False)
+         self.obs_clear_streak.fill(0)
++        self.obs_hits.fill(0)
+ 
+     def _recenter(self, robot_x: float, robot_y: float) -> None:
+         """Shift rolling grid in integer cell increments to stay centered on robot XY."""
+@@ -216,6 +230,7 @@
+         self.obs_stamp_ns = _shift(self.obs_stamp_ns, -1)
+         self.obs_is_dynamic = _shift(self.obs_is_dynamic, False)
+         self.obs_clear_streak = _shift(self.obs_clear_streak, 0)
++        self.obs_hits = _shift(self.obs_hits, 0)
+ 
+     def _estimate_z_ref(self, robot_x: float, robot_y: float, lidar_origin_z: float, now_ns: int) -> tuple[float, bool]:
+         """Estimate standing ground height around robot; fallback only before ground exists."""
+@@ -295,11 +310,34 @@
+         else:
+             sx, sy, sz = float(sensor_origin[0]), float(sensor_origin[1]), float(sensor_origin[2])
+ 
+-        px = pts[:, 0]
+-        py = pts[:, 1]
+-        pz = pts[:, 2]
++        px_raw = pts[:, 0]
++        py_raw = pts[:, 1]
++        pz_raw = pts[:, 2]
++
++        # Fast spatial pre-cull: discard out-of-grid and non-finite points before
++        # computing 3D squared distance, body-frame rotation, or cell floor indices.
++        n = self.grid_cells
++        res = self.resolution
++        gx_min = self.origin_ix * res
++        gx_max = (self.origin_ix + n) * res
++        gy_min = self.origin_iy * res
++        gy_max = (self.origin_iy + n) * res
++        coarse = (
++            np.isfinite(px_raw) & np.isfinite(py_raw) & np.isfinite(pz_raw)
++            & (px_raw >= gx_min) & (px_raw < gx_max)
++            & (py_raw >= gy_min) & (py_raw < gy_max)
++        )
++        if not np.any(coarse):
++            self.last_filtered_points = 0
++            self._version += 1
++            self._cache_key = None
++            self.last_update_ms = (time.perf_counter() - started) * 1000.0
++            return {'source': source, 'input_points': n_input, 'filtered_points': 0, 'update_ms': self.last_update_ms}
++
++        px = px_raw[coarse]
++        py = py_raw[coarse]
++        pz = pz_raw[coarse]
+ 
+-        finite = np.isfinite(px) & np.isfinite(py) & np.isfinite(pz)
+         dsx = px - sx
+         dsy = py - sy
+         dsz = pz - sz
+@@ -317,13 +355,7 @@
+             (by >= -self.body_half_width_m) & (by <= self.body_half_width_m)
+         )
+ 
+-        inv_res = 1.0 / self.resolution
+-        ix_all = np.floor(px * inv_res).astype(np.int64) - self.origin_ix
+-        iy_all = np.floor(py * inv_res).astype(np.int64) - self.origin_iy
+-        n = self.grid_cells
+-        in_grid = (ix_all >= 0) & (ix_all < n) & (iy_all >= 0) & (iy_all < n)
+-
+-        keep = finite & in_range & outside_body & in_grid
++        keep = in_range & outside_body
+         if not np.any(keep):
+             self.last_filtered_points = 0
+             self._version += 1
+@@ -331,8 +363,9 @@
+             self.last_update_ms = (time.perf_counter() - started) * 1000.0
+             return {'source': source, 'input_points': n_input, 'filtered_points': 0, 'update_ms': self.last_update_ms}
+ 
+-        ix = ix_all[keep]
+-        iy = iy_all[keep]
++        inv_res = 1.0 / res
++        ix = np.clip(np.floor(px[keep] * inv_res).astype(np.int64) - self.origin_ix, 0, n - 1)
++        iy = np.clip(np.floor(py[keep] * inv_res).astype(np.int64) - self.origin_iy, 0, n - 1)
+         pz = pz[keep]
+         n_filtered = len(pz)
+         self.last_filtered_points = n_filtered
+@@ -346,6 +379,7 @@
+         os_flat = self.obs_stamp_ns.ravel()
+         od_flat = self.obs_is_dynamic.ravel()
+         oc_flat = self.obs_clear_streak.ravel()
++        oh_flat = self.obs_hits.ravel()
+ 
+         # 2. Per-point reference ground height
+         existing_valid = (
+@@ -453,17 +487,23 @@
+         obs_pts = (above >= self.dyn_min_z) & (above <= self.dyn_max_z)
+ 
+         hit_cells = np.empty(0, dtype=np.intp)
++        hit_counts = np.empty(0, dtype=np.intp)
+         if np.any(obs_pts):
+             raw_hits = cell_idx[obs_pts]
+-            if self.dyn_min_points <= 1:
+-                hit_cells = np.unique(raw_hits)
+-            else:
+-                u_h, c_h = np.unique(raw_hits, return_counts=True)
+-                hit_cells = u_h[c_h >= self.dyn_min_points]
++            bc = np.bincount(raw_hits)
++            min_pts = max(1, self.dyn_min_points)
++            hit_cells = np.flatnonzero(bc >= min_pts)
++            hit_counts = bc[hit_cells]
+ 
+         if len(hit_cells):
+             ef_age = now_ns - ef_flat[hit_cells]
+             was_ever_free = (ef_flat[hit_cells] >= 0) & (ef_age >= 0) & (ef_age <= self.ever_free_ttl_ns)
++            prev_ttl = np.where(od_flat[hit_cells], self.dyn_ttl_ns, self.persistent_obs_ttl_ns)
++            prev_age = now_ns - os_flat[hit_cells]
++            still_active = (os_flat[hit_cells] >= 0) & (prev_age >= 0) & (prev_age <= prev_ttl)
++            add_cnt = np.minimum(hit_counts, 255).astype(np.uint16)
++            prev_cnt = np.where(still_active, oh_flat[hit_cells].astype(np.uint16), np.uint16(0))
++            oh_flat[hit_cells] = np.minimum(prev_cnt + add_cnt, np.uint16(255)).astype(np.uint8)
+             os_flat[hit_cells] = now_ns
+             od_flat[hit_cells] = was_ever_free
+             oc_flat[hit_cells] = 0
+@@ -486,6 +526,7 @@
+                     if len(cleared):
+                         os_flat[cleared] = -1
+                         oc_flat[cleared] = 0
++                        oh_flat[cleared] = 0
+ 
+         self._version += 1
+         self._cache_key = None
+@@ -554,6 +595,16 @@
+         active_dyn_obs = has_obs & self.obs_is_dynamic & (obs_age <= self.dyn_ttl_ns)
+         active_pers_obs = has_obs & (~self.obs_is_dynamic) & (obs_age <= self.persistent_obs_ttl_ns)
+ 
++        if self.despeckle_obstacles:
++            # Reject isolated single-point, single-frame flying pixels (0 neighbors AND < 2 hits).
++            # Multi-cell obstacles pass immediately on frame 1; thin 1-cell poles pass at >= 2 hits.
++            if np.any(active_pers_obs):
++                pers_support = _has_any_neighbor8(active_pers_obs | step_mask) | (self.obs_hits >= 2)
++                active_pers_obs = active_pers_obs & pers_support
++            if np.any(active_dyn_obs):
++                dyn_support = _has_any_neighbor8(active_dyn_obs | active_pers_obs | step_mask) | (self.obs_hits >= 2)
++                active_dyn_obs = active_dyn_obs & dyn_support
++
+         # Unified persistent structural obstacles: geometric steps + never-free solid obstacles.
+         persistent_mask = step_mask | active_pers_obs
+         # Unified transient dynamic obstacles: obstacles on recently-free road.
+--- a/application/outdoor_navigation/local_traversability_25d.py
++++ b/application/outdoor_navigation/local_traversability_25d.py
+@@ -60,10 +60,11 @@
+         resolution = float(self.declare_parameter('resolution', 0.05).value)
+         step_height_m = float(self.declare_parameter('step_height_m', 0.10).value)
+         dyn_min_z = float(self.declare_parameter('dyn_min_z', 0.15).value)
+-        dyn_max_z = float(self.declare_parameter('dyn_max_z', 1.00).value)
++        dyn_max_z = float(self.declare_parameter('dyn_max_z', 0.75).value)
+         dyn_ttl_s = float(self.declare_parameter('dyn_ttl_s', 0.45).value)
+         persistent_obs_ttl_s = float(self.declare_parameter('persistent_obs_ttl_s', 12.0).value)
+         persistent_clear_frames = int(self.declare_parameter('persistent_clear_frames', 2).value)
++        despeckle_obstacles = bool(self.declare_parameter('despeckle_obstacles', True).value)
+         ground_ttl_s = float(self.declare_parameter('ground_ttl_s', 12.0).value)
+         confirmed_free_ttl_s = float(self.declare_parameter('confirmed_free_ttl_s', 3.0).value)
+         ever_free_ttl_s = float(self.declare_parameter('ever_free_ttl_s', 12.0).value)
+@@ -75,9 +76,9 @@
+         ground_alpha = float(self.declare_parameter('ground_alpha', 0.35).value)
+         max_ground_spread_m = float(self.declare_parameter('max_ground_spread_m', 0.08).value)
+         nominal_lidar_height_m = float(self.declare_parameter('nominal_lidar_height_m', 0.44).value)
+-        body_front_m = float(self.declare_parameter('body_front_m', 0.40).value)
+-        body_rear_m = float(self.declare_parameter('body_rear_m', 0.40).value)
+-        body_half_width_m = float(self.declare_parameter('body_half_width_m', 0.28).value)
++        body_front_m = float(self.declare_parameter('body_front_m', 0.35).value)
++        body_rear_m = float(self.declare_parameter('body_rear_m', 0.50).value)
++        body_half_width_m = float(self.declare_parameter('body_half_width_m', 0.27).value)
+ 
+         # I/O and timing parameters
+         self.depth_stride = int(self.declare_parameter('depth_stride', 2).value)
+@@ -117,6 +118,7 @@
+             dyn_ttl_s=dyn_ttl_s,
+             persistent_obs_ttl_s=persistent_obs_ttl_s,
+             persistent_clear_frames=persistent_clear_frames,
++            despeckle_obstacles=despeckle_obstacles,
+         )
+ 
+         self.buffer = Buffer(node=self)
+--- a/application/nav2_field_plugins/footprint_cost_critic.cpp
++++ b/application/nav2_field_plugins/footprint_cost_critic.cpp
+@@ -12,6 +12,8 @@
+ 
+ // Keep MPPI's center cost for preference scoring. Use the rectangular body's
+ // overlap with occupied cells for collision, even when the center cost is zero.
++// A 2D summed-area table (SAT) provides an exact O(1) circum-box reject before
++// computing cos/sin or iterating over cells (toggleable via use_sat_fast_path).
+ class FootprintCostCritic : public CriticFunction
+ {
+ public:
+@@ -26,6 +28,7 @@
+     get(near_goal_distance_, "near_goal_distance", 1.0f);
+     get(step_, "trajectory_point_step", 2);
+     get(skip_initial_steps_, "skip_initial_steps", 1);
++    get(use_sat_fast_path_, "use_sat_fast_path", true);
+   }
+ 
+   void score(CriticData & data) override
+@@ -38,13 +41,8 @@
+     if (columns <= 0) {
+       return;
+     }
+-    // Skip the first `skip_initial_steps_` strided samples (default: 1, i.e.,
+-    // t >= 0.10 s for model_dt = 0.05 s and trajectory_point_step = 2). If a
+-    // pedestrian walks up behind the robot and touches the rear footprint at
+-    // t = 0, evaluating collision at t = 0 marks every candidate trajectory as
+-    // colliding (all_collide = true), setting data.fail_flag and dead-stopping
+-    // the robot in place. Starting at t >= 0.10 s lets forward trajectories
+-    // that immediately move away from the rear pedestrian remain collision-free.
++    // Skip the first `skip_initial_steps_` strided samples so a transient rear
++    // graze at t = 0 does not mark every candidate rollout colliding and stall.
+     const int skip_steps = std::max(0, skip_initial_steps_);
+     const int start_col = (columns > step && skip_steps > 0)
+       ? std::min(columns - 1, skip_steps * step)
+@@ -54,51 +52,107 @@
+       return;
+     }
+     auto & map = *costmap_ros_->getCostmap();
+-    const int width = map.getSizeInCellsX();
+-    const int height = map.getSizeInCellsY();
++    const int width = static_cast<int>(map.getSizeInCellsX());
++    const int height = static_cast<int>(map.getSizeInCellsY());
++    if (width <= 0 || height <= 0) {
++      return;
++    }
+     const bool track_unknown = costmap_ros_->getLayeredCostmap()->isTrackingUnknown();
++    const auto * cells = map.getCharMap();
+ 
+-    // A prefix count per row lets empty regions pass without testing geometry
+-    // for every cell. MPPI owns the costmap mutex while scoring.
++    // Build 1D row prefix sums (always used for exact per-row skipping) and,
++    // when enabled, a 2D summed-area table for O(1) circum-box/AABB rejection.
+     const int stride = width + 1;
+-    occupied_.resize(stride * height);
+-    const auto * cells = map.getCharMap();
+-    for (int y = 0; y < height; ++y) {
+-      auto * row = occupied_.data() + y * stride;
+-      row[0] = 0;
+-      for (int x = 0; x < width; ++x) {
+-        row[x + 1] = row[x] + occupied(cells[y * width + x], track_unknown);
++    occupied_.resize(static_cast<size_t>(stride) * height);
++    if (use_sat_fast_path_) {
++      sat_.resize(static_cast<size_t>(stride) * (height + 1));
++      std::fill(sat_.begin(), sat_.begin() + stride, 0);
++      for (int y = 0; y < height; ++y) {
++        auto * row = occupied_.data() + y * stride;
++        const auto * prev_sat = sat_.data() + y * stride;
++        auto * curr_sat = sat_.data() + (y + 1) * stride;
++        row[0] = 0;
++        curr_sat[0] = 0;
++        const auto * map_row = cells + y * width;
++        for (int x = 0; x < width; ++x) {
++          const int occ = occupied(map_row[x], track_unknown) ? 1 : 0;
++          row[x + 1] = row[x] + occ;
++          curr_sat[x + 1] = prev_sat[x + 1] + row[x + 1];
++        }
++      }
++    } else {
++      for (int y = 0; y < height; ++y) {
++        auto * row = occupied_.data() + y * stride;
++        row[0] = 0;
++        const auto * map_row = cells + y * width;
++        for (int x = 0; x < width; ++x) {
++          row[x + 1] = row[x] + (occupied(map_row[x], track_unknown) ? 1 : 0);
++        }
+       }
+     }
+ 
+     const auto & footprint = costmap_ros_->getRobotFootprint();
++    if (footprint.empty()) {
++      return;
++    }
+     const auto [rear, front] = std::minmax_element(footprint.begin(), footprint.end(),
+       [](const auto & a, const auto & b) {return a.x < b.x;});
+     const auto [right, left] = std::minmax_element(footprint.begin(), footprint.end(),
+       [](const auto & a, const auto & b) {return a.y < b.y;});
+     const Rectangle body{
+-      (front->x + rear->x) * .5, (left->y + right->y) * .5,
+-      (front->x - rear->x) * .5, (left->y - right->y) * .5};
++      (front->x + rear->x) * 0.5, (left->y + right->y) * 0.5,
++      (front->x - rear->x) * 0.5, (left->y - right->y) * 0.5};
++
++    // Maximum reach from nav_base to any footprint corner (used for O(1) SAT reject).
++    const double max_x_ext = std::max(std::abs(front->x), std::abs(rear->x));
++    const double max_y_ext = std::max(std::abs(left->y), std::abs(right->y));
++    const double circum_radius = std::hypot(max_x_ext, max_y_ext);
++
++    const double origin_x = map.getOriginX();
++    const double origin_y = map.getOriginY();
+     const double resolution = map.getResolution();
++    const double inv_res = 1.0 / resolution;
+     const bool near_goal = utils::withinPositionGoalTolerance(
+       near_goal_distance_, data.state.pose.pose, data.goal);
+     const float scale = weight_ / (254.0f * samples);
+     bool all_collide = true;
+ 
+-    for (size_t i = 0; i < data.trajectories.x.shape()[0]; ++i) {
++    const size_t batch = data.trajectories.x.shape()[0];
++    for (size_t i = 0; i < batch; ++i) {
+       float total = 0.0f;
+       bool collides = false;
+       for (int j = start_col; j < columns; j += step) {
+-        const auto x = data.trajectories.x(i, j);
+-        const auto y = data.trajectories.y(i, j);
+-        if (collision(map, x, y, data.trajectories.yaws(i, j), body)) {
++        const double x = data.trajectories.x(i, j);
++        const double y = data.trajectories.y(i, j);
++
++        // Exact O(1) circum-box check before cos/sin & rotated cell loop.
++        bool needs_exact_check = true;
++        if (use_sat_fast_path_) {
++          const int c_left = static_cast<int>(std::floor((x - circum_radius - origin_x) * inv_res));
++          const int c_right = static_cast<int>(std::floor((x + circum_radius - origin_x) * inv_res));
++          const int c_bottom = static_cast<int>(std::floor((y - circum_radius - origin_y) * inv_res));
++          const int c_top = static_cast<int>(std::floor((y + circum_radius - origin_y) * inv_res));
++          if (c_left >= 0 && c_right < width && c_bottom >= 0 && c_top < height) {
++            if (satBoxCount(c_left, c_bottom, c_right, c_top, stride) == 0) {
++              needs_exact_check = false;
++            }
++          }
++        }
++
++        if (needs_exact_check && collision(map, x, y, data.trajectories.yaws(i, j), body, stride)) {
++          total = collision_cost_;
++          collides = true;
++          break;
++        }
++
++        unsigned int mx = 0;
++        unsigned int my = 0;
++        if (!map.worldToMap(x, y, mx, my)) {
+           total = collision_cost_;
+           collides = true;
+           break;
+         }
+-        const auto cost = map.getCost(
+-          static_cast<unsigned int>((x - map.getOriginX()) / resolution),
+-          static_cast<unsigned int>((y - map.getOriginY()) / resolution));
++        const auto cost = map.getCost(mx, my);
+         if (cost >= near_collision_cost_) {
+           total += critical_cost_;
+         } else if (!near_goal) {
+@@ -120,15 +174,23 @@
+     double half_width;
+   };
+ 
+-  static bool occupied(unsigned char cost, bool track_unknown)
++  static inline bool occupied(unsigned char cost, bool track_unknown)
+   {
+     using namespace nav2_costmap_2d;
+     return cost == LETHAL_OBSTACLE || (cost == NO_INFORMATION && !track_unknown);
+   }
+ 
++  inline int satBoxCount(int left, int bottom, int right, int top, int stride) const
++  {
++    return sat_[(top + 1) * stride + (right + 1)]
++      - sat_[bottom * stride + (right + 1)]
++      - sat_[(top + 1) * stride + left]
++      + sat_[bottom * stride + left];
++  }
++
+   bool collision(
+     const nav2_costmap_2d::Costmap2D & map, double x, double y, double yaw,
+-    const Rectangle & body) const
++    const Rectangle & body, int stride) const
+   {
+     const double c = std::cos(yaw);
+     const double s = std::sin(yaw);
+@@ -139,31 +201,45 @@
+     const double as = std::abs(s);
+     const double dx = body.half_length * ac + body.half_width * as;
+     const double dy = body.half_length * as + body.half_width * ac;
+-    unsigned int left, right, bottom, top;
++    unsigned int left = 0;
++    unsigned int right = 0;
++    unsigned int bottom = 0;
++    unsigned int top = 0;
+     if (!map.worldToMap(x - dx, y - dy, left, bottom) ||
+       !map.worldToMap(x + dx, y + dy, right, top))
+     {
+       return true;
+     }
+ 
++    if (use_sat_fast_path_ &&
++      satBoxCount(
++        static_cast<int>(left), static_cast<int>(bottom),
++        static_cast<int>(right), static_cast<int>(top), stride) == 0)
++    {
++      return false;
++    }
++
+     const double res = map.getResolution();
+-    const double cell_half_extent = res * .5 * (ac + as);
+-    const auto stride = map.getSizeInCellsX() + 1;
+-    for (auto my = bottom; my <= top; ++my) {
+-      const auto * row = occupied_.data() + my * stride;
++    const double origin_x = map.getOriginX();
++    const double origin_y = map.getOriginY();
++    const double cell_half_extent = res * 0.5 * (ac + as);
++    const double lim_l = body.half_length + cell_half_extent;
++    const double lim_w = body.half_width + cell_half_extent;
++    for (unsigned int my = bottom; my <= top; ++my) {
++      const auto * row = occupied_.data() + static_cast<size_t>(my) * stride;
+       if (row[right + 1] == row[left]) {
+         continue;
+       }
+-      const double wy = map.getOriginY() + (my + .5) * res - y;
+-      for (auto mx = left; mx <= right; ++mx) {
++      const double wy = origin_y + (my + 0.5) * res - y;
++      for (unsigned int mx = left; mx <= right; ++mx) {
+         if (row[mx + 1] == row[mx]) {
+           continue;
+         }
+-        const double wx = map.getOriginX() + (mx + .5) * res - x;
++        const double wx = origin_x + (mx + 0.5) * res - x;
+         // The map-aligned bounds and these two body axes are the separating
+         // axes of the candidate cell and the rotated body rectangle.
+-        if (std::abs(wx * c + wy * s) <= body.half_length + cell_half_extent &&
+-          std::abs(-wx * s + wy * c) <= body.half_width + cell_half_extent)
++        if (std::abs(wx * c + wy * s) <= lim_l &&
++          std::abs(-wx * s + wy * c) <= lim_w)
+         {
+           return true;
+         }
+@@ -173,6 +249,7 @@
+   }
+ 
+   std::vector<int> occupied_;
++  std::vector<int> sat_;
+   unsigned int power_{1};
+   unsigned int near_collision_cost_{253};
+   int step_{2};
+@@ -181,6 +258,7 @@
+   float critical_cost_{300.0f};
+   float collision_cost_{1000000.0f};
+   float near_goal_distance_{1.0f};
++  bool use_sat_fast_path_{true};
+ };
+ 
+ }  // namespace mppi::critics
+--- a/application/nav2_field_plugins/lateral_damping_critic.cpp
++++ b/application/nav2_field_plugins/lateral_damping_critic.cpp
+@@ -1,6 +1,8 @@
++#include <algorithm>
+ #include <cmath>
+ #include <limits>
+ #include <vector>
++
+ #include "nav2_mppi_controller/critic_function.hpp"
+ #include "pluginlib/class_list_macros.hpp"
+ 
+@@ -16,50 +18,99 @@
+   void initialize() override
+   {
+     auto get = parameters_handler_->getParamGetter(name_);
+-    get(weight_, "cost_weight", 8.f);
+-    get(delay_, "response_delay", .35f);
++    get(weight_, "cost_weight", 8.0f);
++    get(delay_, "response_delay", 0.30f);
++    get(lateral_vel_weight_, "lateral_vel_weight", 0.20f);
++    get(step_, "trajectory_point_step", 4);
++    segs_.reserve(64);
+   }
++
+   void score(CriticData & d) override
+   {
+-    if (!enabled_ || d.path.x.size()<2) {return;}
+-    const auto rows=d.trajectories.x.shape()[0], cols=d.trajectories.x.shape()[1];
+-    const size_t stride=std::max(size_t{1},d.path.x.size()/48);
+-    struct Seg { float x0, y0, dx, dy, inv_len2, nx, ny; };
+-    std::vector<Seg> segs;
+-    segs.reserve(64);
+-    for (size_t begin=0;begin+1<d.path.x.size();begin+=stride) {
+-      const size_t k=std::min(begin+stride,d.path.x.size()-1);
+-      const float x0=d.path.x(begin), y0=d.path.y(begin);
+-      const float dx=d.path.x(k)-x0, dy=d.path.y(k)-y0;
+-      const float len2=dx*dx+dy*dy;
+-      if(len2<1e-10f)continue;
+-      const float inv_len=1.f/std::sqrt(len2);
+-      segs.push_back({x0, y0, dx, dy, 1.f/len2, -dy*inv_len, dx*inv_len});
++    if (!enabled_ || d.path.x.size() < 2 || d.model_dt <= 1e-6f) {
++      return;
++    }
++    const size_t rows = d.trajectories.x.shape()[0];
++    const size_t cols = d.trajectories.x.shape()[1];
++    if (rows == 0 || cols < 2) {
++      return;
++    }
++
++    const size_t path_n = d.path.x.size();
++    const size_t stride = std::max(size_t{1}, path_n / 48);
++    segs_.clear();
++    for (size_t begin = 0; begin + 1 < path_n; begin += stride) {
++      const size_t k = std::min(begin + stride, path_n - 1);
++      const float x0 = d.path.x(begin);
++      const float y0 = d.path.y(begin);
++      const float dx = d.path.x(k) - x0;
++      const float dy = d.path.y(k) - y0;
++      const float len2 = dx * dx + dy * dy;
++      if (len2 < 1e-10f) {
++        continue;
++      }
++      const float inv_len = 1.0f / std::sqrt(len2);
++      segs_.push_back({x0, y0, dx, dy, 1.0f / len2, -dy * inv_len, dx * inv_len});
++    }
++    if (segs_.empty()) {
++      return;
+     }
+-    if (segs.empty()) {return;}
+-    for (size_t i=0;i<rows;++i) {
+-      float sum=0; size_t samples=0;
+-      for (size_t j=1;j<cols;j+=4) {
+-        const float x=d.trajectories.x(i,j), y=d.trajectories.y(i,j);
+-        float best=std::numeric_limits<float>::max(), error=0, nx=0,ny=0;
+-        for (const auto & s : segs) {
+-          const float u=std::clamp(((x-s.x0)*s.dx+(y-s.y0)*s.dy)*s.inv_len2,0.f,1.f);
+-          const float ex=x-s.x0-u*s.dx,ey=y-s.y0-u*s.dy;
+-          const float dist=ex*ex+ey*ey;
+-          if(dist<best){best=dist;nx=s.nx;ny=s.ny;error=ex*nx+ey*ny;}
++
++    const size_t pt_step = static_cast<size_t>(std::max(1, step_));
++    const float inv_dt = 1.0f / d.model_dt;
++    const size_t n_segs = segs_.size();
++    const Seg * seg_data = segs_.data();
++
++    for (size_t i = 0; i < rows; ++i) {
++      float sum = 0.0f;
++      size_t samples = 0;
++      for (size_t j = 1; j < cols; j += pt_step) {
++        const float x = d.trajectories.x(i, j);
++        const float y = d.trajectories.y(i, j);
++        float best = std::numeric_limits<float>::max();
++        float error = 0.0f;
++        float nx = 0.0f;
++        float ny = 0.0f;
++        for (size_t s_idx = 0; s_idx < n_segs; ++s_idx) {
++          const Seg & s = seg_data[s_idx];
++          const float px = x - s.x0;
++          const float py = y - s.y0;
++          const float u = std::clamp((px * s.dx + py * s.dy) * s.inv_len2, 0.0f, 1.0f);
++          const float ex = px - u * s.dx;
++          const float ey = py - u * s.dy;
++          const float dist = ex * ex + ey * ey;
++          if (dist < best) {
++            best = dist;
++            nx = s.nx;
++            ny = s.ny;
++            error = ex * nx + ey * ny;
++          }
+         }
+-        const float vx=(x-d.trajectories.x(i,j-1))/d.model_dt;
+-        const float vy=(y-d.trajectories.y(i,j-1))/d.model_dt;
+-        const float lateral=vx*nx+vy*ny;
+-        const float predicted=error+delay_*lateral;
+-        sum+=predicted*predicted+.15f*lateral*lateral;
++        const float vx = (x - d.trajectories.x(i, j - 1)) * inv_dt;
++        const float vy = (y - d.trajectories.y(i, j - 1)) * inv_dt;
++        const float lateral = vx * nx + vy * ny;
++        const float predicted = error + delay_ * lateral;
++        sum += predicted * predicted + lateral_vel_weight_ * lateral * lateral;
+         ++samples;
+       }
+-      d.costs(i)+=weight_*sum/std::max(size_t{1},samples);
++      if (samples > 0) {
++        d.costs(i) += weight_ * (sum / static_cast<float>(samples));
++      }
+     }
+   }
++
+ private:
+-  float weight_,delay_;
++  struct Seg
++  {
++    float x0, y0, dx, dy, inv_len2, nx, ny;
++  };
++
++  std::vector<Seg> segs_;
++  float weight_{8.0f};
++  float delay_{0.30f};
++  float lateral_vel_weight_{0.20f};
++  int step_{4};
+ };
+-}
+-PLUGINLIB_EXPORT_CLASS(mppi::critics::LateralDampingCritic,mppi::critics::CriticFunction)
++}  // namespace mppi::critics
++
++PLUGINLIB_EXPORT_CLASS(mppi::critics::LateralDampingCritic, mppi::critics::CriticFunction)
+--- a/application/nav2_field_plugins/snapshot_obstacle_layer.cpp
++++ b/application/nav2_field_plugins/snapshot_obstacle_layer.cpp
+@@ -4,6 +4,7 @@
+ #include <mutex>
+ #include <string>
+ #include <utility>
++#include <vector>
+ 
+ #include "nav2_costmap_2d/cost_values.hpp"
+ #include "nav2_costmap_2d/costmap_layer.hpp"
+@@ -18,6 +19,11 @@
+ 
+ // Latest snapshot obstacle layer, kept separate from raw lidar ray clearing.
+ // Clears its own grid immediately when the observation topic goes stale.
++// Optimizations (both toggleable via ROS parameters):
++// - use_sparse_clear: O(K) clearing of previously marked cells instead of full
++//   resetMaps() memset (crucial for large global costmaps with millions of cells).
++// - fallback_latest_tf: identity fast path when frames match + fallback to
++//   latest TF when exact-stamp lookup trails slightly within observation timeout.
+ class SnapshotObstacleLayer : public nav2_costmap_2d::CostmapLayer
+ {
+ public:
+@@ -29,12 +35,17 @@
+       "topic",
+       rclcpp::ParameterValue(std::string("/navigation/traversability/steps")));
+     declareParameter("observation_timeout_s", rclcpp::ParameterValue(2.0));
++    declareParameter("use_sparse_clear", rclcpp::ParameterValue(true));
++    declareParameter("fallback_latest_tf", rclcpp::ParameterValue(true));
+     node->get_parameter(name_ + ".enabled", enabled_);
+     node->get_parameter(name_ + ".topic", topic_);
+     node->get_parameter(name_ + ".observation_timeout_s", observation_timeout_s_);
++    node->get_parameter(name_ + ".use_sparse_clear", use_sparse_clear_);
++    node->get_parameter(name_ + ".fallback_latest_tf", fallback_latest_tf_);
+ 
+     default_value_ = nav2_costmap_2d::NO_INFORMATION;
+     matchSize();
++    marked_indices_.reserve(4096);
+     current_ = true;
+ 
+     sub_ = node->create_subscription<sensor_msgs::msg::PointCloud2>(
+@@ -45,6 +56,12 @@
+       });
+   }
+ 
++  void matchSize() override
++  {
++    nav2_costmap_2d::CostmapLayer::matchSize();
++    marked_indices_.clear();
++  }
++
+   void updateBounds(
+     double robot_x, double robot_y, double /*robot_yaw*/,
+     double * min_x, double * min_y, double * max_x, double * max_y) override
+@@ -64,27 +81,46 @@
+     if (cloud && !cloud->header.frame_id.empty()) {
+       const rclcpp::Time stamp(cloud->header.stamp, clock_->get_clock_type());
+       const double age_s = (now - stamp).seconds();
+-      fresh = (age_s <= observation_timeout_s_);
++      fresh = (age_s >= -0.5) && (age_s <= observation_timeout_s_);
+     }
+ 
+     bool have_transform = false;
++    bool is_identity_tf = false;
+     tf2::Transform transform;
+     if (fresh) {
+-      try {
+-        const auto tf_stamped = tf_->lookupTransform(
+-          layered_costmap_->getGlobalFrameID(),
+-          cloud->header.frame_id,
+-          rclcpp::Time(cloud->header.stamp),
+-          rclcpp::Duration::from_seconds(0.05));
+-        tf2::fromMsg(tf_stamped.transform, transform);
++      const std::string & global_frame = layered_costmap_->getGlobalFrameID();
++      if (global_frame == cloud->header.frame_id) {
++        is_identity_tf = true;
+         have_transform = true;
+-      } catch (const tf2::TransformException &) {
+-        have_transform = false;
++      } else {
++        try {
++          const auto tf_stamped = tf_->lookupTransform(
++            global_frame,
++            cloud->header.frame_id,
++            rclcpp::Time(cloud->header.stamp),
++            rclcpp::Duration::from_seconds(0.02));
++          tf2::fromMsg(tf_stamped.transform, transform);
++          have_transform = true;
++        } catch (const tf2::TransformException &) {
++          if (fallback_latest_tf_) {
++            try {
++              const auto tf_stamped = tf_->lookupTransform(
++                global_frame,
++                cloud->header.frame_id,
++                tf2::TimePointZero);
++              tf2::fromMsg(tf_stamped.transform, transform);
++              have_transform = true;
++            } catch (const tf2::TransformException &) {
++              have_transform = false;
++            }
++          }
++        }
+       }
+     }
+ 
+     std::lock_guard<mutex_t> lock(*getMutex());
+-    if (layered_costmap_->isRolling()) {
++    const bool rolling = layered_costmap_->isRolling();
++    if (rolling) {
+       updateOrigin(robot_x - getSizeInMetersX() / 2.0, robot_y - getSizeInMetersY() / 2.0);
+     }
+ 
+@@ -98,7 +134,7 @@
+     }
+ 
+     if (!fresh) {
+-      resetMaps();
++      clearMarked(rolling);
+       old_min_x_ = old_min_y_ = std::numeric_limits<double>::max();
+       old_max_x_ = old_max_y_ = -std::numeric_limits<double>::max();
+       return;
+@@ -108,26 +144,42 @@
+       return;
+     }
+ 
+-    resetMaps();
++    clearMarked(rolling);
+     old_min_x_ = old_min_y_ = std::numeric_limits<double>::max();
+     old_max_x_ = old_max_y_ = -std::numeric_limits<double>::max();
+ 
++    const size_t total_cells = static_cast<size_t>(size_x_) * size_y_;
+     sensor_msgs::PointCloud2ConstIterator<float> ix(*cloud, "x");
+     sensor_msgs::PointCloud2ConstIterator<float> iy(*cloud, "y");
+     sensor_msgs::PointCloud2ConstIterator<float> iz(*cloud, "z");
+     for (; ix != ix.end(); ++ix, ++iy, ++iz) {
+-      if (!std::isfinite(*ix) || !std::isfinite(*iy) || !std::isfinite(*iz)) {
++      const float x = *ix;
++      const float y = *iy;
++      const float z = *iz;
++      if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) {
+         continue;
+       }
+-      const tf2::Vector3 p = transform * tf2::Vector3(*ix, *iy, *iz);
++      double wx = static_cast<double>(x);
++      double wy = static_cast<double>(y);
++      if (!is_identity_tf) {
++        const tf2::Vector3 p = transform * tf2::Vector3(wx, wy, static_cast<double>(z));
++        wx = p.x();
++        wy = p.y();
++      }
+       unsigned int mx = 0;
+       unsigned int my = 0;
+-      if (worldToMap(p.x(), p.y(), mx, my)) {
+-        setCost(mx, my, nav2_costmap_2d::LETHAL_OBSTACLE);
+-        old_min_x_ = std::min(old_min_x_, p.x() - resolution_);
+-        old_min_y_ = std::min(old_min_y_, p.y() - resolution_);
+-        old_max_x_ = std::max(old_max_x_, p.x() + resolution_);
+-        old_max_y_ = std::max(old_max_y_, p.y() + resolution_);
++      if (worldToMap(wx, wy, mx, my)) {
++        const size_t idx = getIndex(mx, my);
++        if (idx < total_cells && costmap_[idx] != nav2_costmap_2d::LETHAL_OBSTACLE) {
++          costmap_[idx] = nav2_costmap_2d::LETHAL_OBSTACLE;
++          if (use_sparse_clear_ && !rolling) {
++            marked_indices_.push_back(idx);
++          }
++        }
++        old_min_x_ = std::min(old_min_x_, wx - resolution_);
++        old_min_y_ = std::min(old_min_y_, wy - resolution_);
++        old_max_x_ = std::max(old_max_x_, wx + resolution_);
++        old_max_y_ = std::max(old_max_y_, wy + resolution_);
+       }
+     }
+ 
+@@ -152,6 +204,7 @@
+   {
+     std::lock_guard<mutex_t> lock(*getMutex());
+     resetMaps();
++    marked_indices_.clear();
+     old_min_x_ = old_min_y_ = std::numeric_limits<double>::max();
+     old_max_x_ = old_max_y_ = -std::numeric_limits<double>::max();
+     current_ = true;
+@@ -163,13 +216,35 @@
+   }
+ 
+ private:
++  void clearMarked(bool rolling)
++  {
++    // On rolling windows (small 200x200 local costmap), updateOrigin shifts indices,
++    // so full resetMaps() (~40 KB) is exact and instant. On fixed global costmaps
++    // (millions of cells), sparse clearing is O(K) (~1000x faster).
++    if (!use_sparse_clear_ || rolling || !costmap_) {
++      resetMaps();
++      marked_indices_.clear();
++      return;
++    }
++    const size_t total = static_cast<size_t>(size_x_) * size_y_;
++    for (const size_t idx : marked_indices_) {
++      if (idx < total) {
++        costmap_[idx] = default_value_;
++      }
++    }
++    marked_indices_.clear();
++  }
++
+   std::string topic_{"/navigation/traversability/steps"};
+   double observation_timeout_s_{2.0};
++  bool use_sparse_clear_{true};
++  bool fallback_latest_tf_{true};
+ 
+   std::mutex cloud_mutex_;
+   sensor_msgs::msg::PointCloud2::SharedPtr cloud_;
+   rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr sub_;
+ 
++  std::vector<size_t> marked_indices_;
+   double old_min_x_{std::numeric_limits<double>::max()};
+   double old_min_y_{std::numeric_limits<double>::max()};
+   double old_max_x_{-std::numeric_limits<double>::max()};
+--- a/application/nav2_field_plugins/unlockable_static_layer.cpp
++++ b/application/nav2_field_plugins/unlockable_static_layer.cpp
+@@ -36,8 +36,10 @@
+       "confirmed_free_topic",
+       rclcpp::ParameterValue(std::string("/navigation/traversability/confirmed_free")));
+     declareParameter("unlock_ttl_s", rclcpp::ParameterValue(15.0));
++    declareParameter("fallback_latest_tf", rclcpp::ParameterValue(true));
+     node->get_parameter(name_ + ".confirmed_free_topic", confirmed_free_topic_);
+     node->get_parameter(name_ + ".unlock_ttl_s", unlock_ttl_s_);
++    node->get_parameter(name_ + ".fallback_latest_tf", fallback_latest_tf_);
+ 
+     confirmed_free_sub_ = node->create_subscription<sensor_msgs::msg::PointCloud2>(
+       confirmed_free_topic_, rclcpp::SensorDataQoS(),
+@@ -119,21 +121,39 @@
+     const rclcpp::Time now = clock_->now();
+     const double now_s = now.seconds();
+     bool have_transform = false;
++    bool is_identity_tf = false;
+     tf2::Transform transform;
+     if (cloud && !cloud->header.frame_id.empty()) {
+       const rclcpp::Time cloud_time(cloud->header.stamp, clock_->get_clock_type());
+       const double age_s = (now - cloud_time).seconds();
+-      if (age_s < 2.0) {
+-        try {
+-          const auto tf_stamped = tf_->lookupTransform(
+-            layered_costmap_->getGlobalFrameID(),
+-            cloud->header.frame_id,
+-            rclcpp::Time(cloud->header.stamp),
+-            rclcpp::Duration::from_seconds(0.05));
+-          tf2::fromMsg(tf_stamped.transform, transform);
++      if (age_s >= -0.5 && age_s < 2.0) {
++        const std::string & global_frame = layered_costmap_->getGlobalFrameID();
++        if (global_frame == cloud->header.frame_id) {
++          is_identity_tf = true;
+           have_transform = true;
+-        } catch (const tf2::TransformException &) {
+-          have_transform = false;
++        } else {
++          try {
++            const auto tf_stamped = tf_->lookupTransform(
++              global_frame,
++              cloud->header.frame_id,
++              rclcpp::Time(cloud->header.stamp),
++              rclcpp::Duration::from_seconds(0.02));
++            tf2::fromMsg(tf_stamped.transform, transform);
++            have_transform = true;
++          } catch (const tf2::TransformException &) {
++            if (fallback_latest_tf_) {
++              try {
++                const auto tf_stamped = tf_->lookupTransform(
++                  global_frame,
++                  cloud->header.frame_id,
++                  tf2::TimePointZero);
++                tf2::fromMsg(tf_stamped.transform, transform);
++                have_transform = true;
++              } catch (const tf2::TransformException &) {
++                have_transform = false;
++              }
++            }
++          }
+         }
+       }
+     }
+@@ -157,13 +177,22 @@
+       sensor_msgs::PointCloud2ConstIterator<float> iy(*cloud, "y");
+       sensor_msgs::PointCloud2ConstIterator<float> iz(*cloud, "z");
+       for (; ix != ix.end(); ++ix, ++iy, ++iz) {
+-        if (!std::isfinite(*ix) || !std::isfinite(*iy) || !std::isfinite(*iz)) {
++        const float x = *ix;
++        const float y = *iy;
++        const float z = *iz;
++        if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) {
+           continue;
+         }
+-        const tf2::Vector3 p = transform * tf2::Vector3(*ix, *iy, *iz);
++        double wx = static_cast<double>(x);
++        double wy = static_cast<double>(y);
++        if (!is_identity_tf) {
++          const tf2::Vector3 p = transform * tf2::Vector3(wx, wy, static_cast<double>(z));
++          wx = p.x();
++          wy = p.y();
++        }
+         unsigned int mx = 0;
+         unsigned int my = 0;
+-        if (!worldToMap(p.x(), p.y(), mx, my)) {
++        if (!worldToMap(wx, wy, mx, my)) {
+           continue;
+         }
+         const size_t idx = getIndex(mx, my);
+@@ -176,11 +205,13 @@
+           active_unlocked_.push_back(idx);
+         }
+         unlocked_until_[idx] = now_s + unlock_ttl_s_;
+-        costmap_[idx] = nav2_costmap_2d::FREE_SPACE;
+-        *min_x = std::min(*min_x, p.x() - resolution_);
+-        *min_y = std::min(*min_y, p.y() - resolution_);
+-        *max_x = std::max(*max_x, p.x() + resolution_);
+-        *max_y = std::max(*max_y, p.y() + resolution_);
++        if (costmap_[idx] != nav2_costmap_2d::FREE_SPACE) {
++          costmap_[idx] = nav2_costmap_2d::FREE_SPACE;
++          *min_x = std::min(*min_x, wx - resolution_);
++          *min_y = std::min(*min_y, wy - resolution_);
++          *max_x = std::max(*max_x, wx + resolution_);
++          *max_y = std::max(*max_y, wy + resolution_);
++        }
+       }
+     }
+ 
+@@ -278,6 +309,7 @@
+   double resolution_target_{0.10};
+   std::string confirmed_free_topic_{"/navigation/traversability/confirmed_free"};
+   double unlock_ttl_s_{15.0};
++  bool fallback_latest_tf_{true};
+ 
+   std::mutex cloud_mutex_;
+   sensor_msgs::msg::PointCloud2::SharedPtr cloud_;
+--- a/application/nav2_field_plugins/path_policy_bt.cpp
++++ b/application/nav2_field_plugins/path_policy_bt.cpp
+@@ -49,8 +49,10 @@
+       BT::InputPort<double>("shortcut_min_savings_m", 2.0, "Minimum meters saved to switch to shortcut"),
+       BT::InputPort<double>("shortcut_min_ratio", 0.15, "Minimum fractional savings to switch to shortcut"),
+       BT::InputPort<int>("shortcut_confirm_count", 2, "Consecutive confirmations before switching"),
++      BT::InputPort<double>("skip_start_distance_m", 0.45, "Skip immediate forward distance near body for local avoidance"),
+       BT::InputPort<double>("validation_horizon_m", 20.0, "Max forward distance to validate path"),
+-      BT::InputPort<double>("blocked_replan_cooldown_s", 3.0, "Min seconds between consecutive path_blocked replans")
++      BT::InputPort<double>("blocked_replan_cooldown_s", 3.0, "Min seconds between consecutive path_blocked replans"),
++      BT::OutputPort<bool>("goal_changed", "Whether the incoming goal changed on this tick")
+     };
+   }
+ 
+@@ -66,6 +68,7 @@
+       goal.pose != goal_.pose || goal.header.stamp != goal_.header.stamp;
+     goal_ = goal;
+     have_goal_ = true;
++    setOutput("goal_changed", changed);
+     if (changed) {resetProbe(); last_blocked_replan_time_ = Clock::now() - std::chrono::seconds(10); return record(false, "goal_changed", path);}
+     if (forced) {resetProbe(); last_blocked_replan_time_ = Clock::now() - std::chrono::seconds(10); return record(false, "controller_or_planning_recovery", path);}
+     if (path.poses.empty()) {resetProbe(); return record(false, "no_path", path);}
+@@ -96,9 +99,12 @@
+     nav_msgs::msg::Path check_path;
+     check_path.header = path.header;
+     if (path.poses.size() > 1) {
++      double skip_start_m = 0.45;
++      getInput("skip_start_distance_m", skip_start_m);
++      skip_start_m = std::max(0.0, skip_start_m);
+       size_t start_idx = nearest_idx;
+       double acc = 0.0;
+-      while (start_idx + 1 < path.poses.size() && acc < 0.45) {
++      while (start_idx + 1 < path.poses.size() && acc < skip_start_m) {
+         const auto & a = path.poses[start_idx].pose.position;
+         const auto & b = path.poses[start_idx + 1].pose.position;
+         acc += std::hypot(b.x - a.x, b.y - a.y);
+@@ -212,6 +218,7 @@
+ 
+   void resetProbe()
+   {
++    ++probe_seq_;
+     better_streak_ = 0;
+     probe_in_flight_ = false;
+     probe_result_ready_ = false;
+@@ -227,6 +234,9 @@
+     double period_s = 4.0, min_savings_m = 2.0, min_ratio = 0.15;
+     int confirm_count = 2;
+     getInput("shortcut_period_s", period_s);
++    if (period_s <= 0.0) {
++      return false;
++    }
+     getInput("shortcut_min_savings_m", min_savings_m);
+     getInput("shortcut_min_ratio", min_ratio);
+     getInput("shortcut_confirm_count", confirm_count);
+--- a/navigation_agent/src/dog_nav_bringup/behavior_trees/navigate_on_grid.xml
++++ b/navigation_agent/src/dog_nav_bringup/behavior_trees/navigate_on_grid.xml
+@@ -2,24 +2,36 @@
+   <BehaviorTree ID="MainTree">
+     <Sequence name="NavigateRoot">
+       <Script code="force_replan := true"/>
+-      <RecoveryNode number_of_retries="3" name="NavigateRecovery">
++      <Script code="has_path := false"/>
++      <Script code="goal_changed := false"/>
++      <RecoveryNode number_of_retries="8" name="NavigateRecovery">
+         <PipelineSequence name="NavigateWithReplanning">
+           <RateController hz="1.0" name="RateControllerComputePathToPose">
+             <Fallback name="RetainOrReplanPath">
+-              <ReactiveSequence name="CheckIfPathStillValid">
+-                <Inverter>
+-                  <GlobalUpdatedGoal/>
+-                </Inverter>
+-                <ScriptCondition code="force_replan == false"/>
+-                <IsPathValid path="{path}" server_timeout="1000"/>
+-              </ReactiveSequence>
++              <!-- Validate only [0.65 m .. 12.0 m] AHEAD of nav_base with cooldown so
++                   already-traversed behind-robot segments and distant clutter never trigger
++                   false replan storms; near-field <= 4.5 m still detours immediately. -->
++              <CanReusePath path="{path}" goal="{goal}" force_replan="{force_replan}"
++                server_timeout="1000" base_frame="nav_base"
++                skip_start_distance_m="0.65" validation_horizon_m="12.0"
++                blocked_replan_cooldown_s="2.5" shortcut_period_s="0.0"
++                goal_changed="{goal_changed}"/>
+               <Sequence name="ComputeAndSmoothPath">
+                 <ReportPhase phase="PLANNING" goal="{goal}"/>
+                 <ComputePathToPose goal="{goal}" path="{raw_path}" planner_id="GridBased" error_code_id="{compute_path_error_code}"/>
+                 <SmoothPath unsmoothed_path="{raw_path}" smoothed_path="{path}" smoother_id="route_smoother" error_code_id="{smoother_error_code}"/>
+                 <Script code="force_replan := false"/>
++                <Script code="has_path := true"/>
+                 <ReportPhase phase="FOLLOWING" goal="{goal}"/>
+               </Sequence>
++              <!-- If a periodic replan fails transiently for the same goal while we already
++                   have an active path (not in forced recovery), keep FollowPath running so
++                   MPPI can smoothly steer around local obstacles without hard-stopping. -->
++              <Sequence name="KeepActivePathOnTransientPlanFailure">
++                <ScriptCondition code="goal_changed == false"/>
++                <ScriptCondition code="has_path == true"/>
++                <ScriptCondition code="force_replan == false"/>
++              </Sequence>
+             </Fallback>
+           </RateController>
+           <FollowPath path="{path}" controller_id="FollowPath" error_code_id="{follow_path_error_code}"/>
+@@ -27,7 +39,7 @@
+         <Sequence name="WaitAndReplanRecovery">
+           <ReportPhase phase="RECOVERING" goal="{goal}"/>
+           <Script code="force_replan := true"/>
+-          <Wait wait_duration="1.5"/>
++          <Wait wait_duration="0.4"/>
+         </Sequence>
+       </RecoveryNode>
+     </Sequence>
+--- a/navigation_agent/src/dog_nav_bringup/launch/grid_nav.launch.py
++++ b/navigation_agent/src/dog_nav_bringup/launch/grid_nav.launch.py
+@@ -25,6 +25,7 @@
+         DeclareLaunchArgument("use_sim_time", default_value="false"),
+         DeclareLaunchArgument("use_composition", default_value="false"),
+         DeclareLaunchArgument("robot_params_file", default_value=os.path.join(share, "config", "nav2_params_lite3.yaml")),
++        DeclareLaunchArgument("bt_xml", default_value=os.path.join(share, "behavior_trees", "navigate_on_grid.xml")),
+         OpaqueFunction(function=_nodes),
+     ])
+ 
+@@ -72,7 +73,7 @@
+         ("nav2_behaviors", "behavior_server::BehaviorServer", "behavior_server", "behavior_server", None, to_nav),
+         ("nav2_bt_navigator", "nav2_bt_navigator::BtNavigator", "bt_navigator", "bt_navigator",
+          {"default_nav_to_pose_bt_xml":
+-          os.path.join(share, "behavior_trees", "navigate_on_grid.xml"),
++          LaunchConfiguration("bt_xml").perform(context),
+           "plugin_lib_names": ["outdoor_path_policy_bt_node"],
+           "default_server_timeout": 1000, "default_cancel_timeout": 1000}, []),
+         ("nav2_velocity_smoother", "nav2_velocity_smoother::VelocitySmoother", "velocity_smoother",

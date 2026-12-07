@@ -1,0 +1,1 @@
+from dog_nav_map import map_package; print(map_package.routable_graph('/home/zhaolab/outdoor_navigation/navigation_agent/maps/sample/sample-v1', ['stairs']))

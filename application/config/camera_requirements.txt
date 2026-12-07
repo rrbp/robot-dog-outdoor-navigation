@@ -1,0 +1,13 @@
+# Python 3.12 / ARM64: match the working capture environment.
+# ROS and message packages are provided by the sourced ROS overlay.
+PyYAML==6.0.3
+pyorbbecsdk2==2.1.2
+numpy==2.2.6
+opencv-python==5.0.0.93
+av==12.3.0
+pygame==2.6.1
+pynput==1.8.2
+pillow==11.3.0
+python-xlib==0.33
+six==1.17.0
+evdev==2.0.0

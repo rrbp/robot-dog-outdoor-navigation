@@ -1,0 +1,133 @@
+--- a/cosyvoice/cli/model.py
++++ b/cosyvoice/cli/model.py
+@@ -27,6 +27,19 @@
+ from cosyvoice.utils.common import fade_in_out
+ from cosyvoice.utils.file_utils import convert_onnx_to_trt, export_cosyvoice2_vllm
+ from cosyvoice.utils.common import TrtContextWrapper
++
++
++class _StreamingTokens(list):
++    """Wake this utterance's consumer when the LLM accepts a speech token."""
++
++    def __init__(self, ready):
++        super().__init__()
++        self.ready = ready
++
++    def append(self, token):
++        with self.ready:
++            super().append(token)
++            self.ready.notify()
+ 
+ 
+ class CosyVoiceModel:
+@@ -369,13 +382,26 @@
+             flow_prompt_speech_token=torch.zeros(1, 0, dtype=torch.int32),
+             prompt_speech_feat=torch.zeros(1, 0, 80), source_speech_token=torch.zeros(1, 0, dtype=torch.int32), stream=False, speed=1.0,
+             cancel_event=None, text_complete_event=None, early_complete_hops=None, on_hop_schedule_selected=None, **kwargs):
++        external_cancel = cancel_event
+         cancel_event = cancel_event if cancel_event is not None else threading.Event()
++        ready = threading.Condition()
++        stop_relays = threading.Event()
+         # this_uuid is used to track variables related to this inference thread
+         this_uuid = str(uuid.uuid1())
+         with self.lock:
+-            self.tts_speech_token_dict[this_uuid], self.llm_end_dict[this_uuid] = [], False
++            self.tts_speech_token_dict[this_uuid] = _StreamingTokens(ready) if stream else []
++            self.llm_end_dict[this_uuid] = False
+             self.hift_cache_dict[this_uuid] = None
+         producer = Future()
++
++        def relay_event(event):
++            # threading.Event has no subscribe/unsubscribe API. Its set() wakes
++            # this thread immediately. The timeout only retires an unused relay.
++            while not stop_relays.is_set():
++                if event.wait(0.25):
++                    with ready:
++                        ready.notify()
++                    return
+ 
+         def produce():
+             try:
+@@ -387,6 +413,9 @@
+                 producer.set_exception(error)
+             else:
+                 producer.set_result(None)
++            finally:
++                with ready:
++                    ready.notify()
+ 
+         worker = threading.Thread(target=produce)
+         finished = False
+@@ -405,28 +434,35 @@
+                     short_hop = pending_hops[0]
+                     short_pad = (-prompt_length) % short_hop
+                     short_threshold = short_hop + short_pad + self.flow.pre_lookahead_len
++                events = [event for event in (external_cancel, text_complete_event if pending_hops is not None else None)
++                          if event is not None]
+                 while True:
+-                    if producer.done():
+-                        producer.result()
+-                    if cancel_event.is_set():
+-                        return
++                    with ready:
++                        if producer.done():
++                            producer.result()
++                        if cancel_event.is_set():
++                            return
++                        tokens = self.tts_speech_token_dict[this_uuid]
++                        ended = self.llm_end_dict[this_uuid]
++                        this_token_hop_len = token_hop_len + prompt_token_pad if token_offset == 0 else token_hop_len
++                        if pending_hops is not None and text_complete_event.is_set() and (len(tokens) >= short_threshold or ended):
++                            hop_schedule = pending_hops
++                            this_token_hop_len = short_hop + short_pad
++                        stop = token_offset + this_token_hop_len + self.flow.pre_lookahead_len
++                        if len(tokens) < stop and not ended:
++                            # Start the external Event relays only on the first missing block.
++                            for event in events:
++                                threading.Thread(target=relay_event, args=(event,), daemon=True).start()
++                            events.clear()
++                            ready.wait()
++                            continue
++                        block = tokens[:stop] if len(tokens) >= stop else None
+                     if pending_hops is not None:
+-                        accepted = len(self.tts_speech_token_dict[this_uuid])
+-                        ended = self.llm_end_dict[this_uuid]
+-                        if text_complete_event.is_set() and (accepted >= short_threshold or ended):
+-                            hop_schedule = pending_hops
+-                            token_hop_len, prompt_token_pad = short_hop, short_pad
+-                        elif not ended and accepted < token_hop_len + prompt_token_pad + self.flow.pre_lookahead_len:
+-                            # A text-final can arrive while the speech producer is filling the first block.
+-                            if cancel_event.wait(0.01):
+-                                return
+-                            continue
+                         pending_hops = None
+                         if on_hop_schedule_selected is not None:
+                             on_hop_schedule_selected(None if hop_schedule is None else tuple(hop_schedule))
+-                    this_token_hop_len = token_hop_len + prompt_token_pad if token_offset == 0 else token_hop_len
+-                    if len(self.tts_speech_token_dict[this_uuid]) - token_offset >= this_token_hop_len + self.flow.pre_lookahead_len:
+-                        this_tts_speech_token = torch.tensor(self.tts_speech_token_dict[this_uuid][:token_offset + this_token_hop_len + self.flow.pre_lookahead_len]).unsqueeze(dim=0)
++                    if block is not None:
++                        this_tts_speech_token = torch.tensor(block).unsqueeze(dim=0)
+                         this_tts_speech = self.token2wav(token=this_tts_speech_token,
+                                                          prompt_token=flow_prompt_speech_token,
+                                                          prompt_feat=prompt_speech_feat,
+@@ -445,11 +481,6 @@
+                         if cancel_event.is_set():
+                             return
+                         yield {'tts_speech': this_tts_speech.cpu()}
+-                    elif self.llm_end_dict[this_uuid] is False:
+-                        # Wait only for missing tokens; a ready block can go straight to synthesis.
+-                        if cancel_event.wait(0.01 if token_offset == 0 else 0.1):
+-                            return
+-                        continue
+                     if self.llm_end_dict[this_uuid] is True and len(self.tts_speech_token_dict[this_uuid]) - token_offset < this_token_hop_len + self.flow.pre_lookahead_len:
+                         break
+                 producer.result()
+@@ -487,6 +518,7 @@
+                 finished = True
+                 yield {'tts_speech': this_tts_speech.cpu()}
+         finally:
++            stop_relays.set()
+             if not finished:
+                 cancel_event.set()
+             if worker.ident is not None:

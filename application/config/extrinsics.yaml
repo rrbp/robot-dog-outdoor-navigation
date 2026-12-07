@@ -1,0 +1,14 @@
+status: TEST_ONLY_UNCONFIRMED_OPTICAL_EXTRINSICS
+source_report: "/home/zhaolab/outdoor_navigation/tests/output/camera_extrinsic_initial_stationary/extrinsic_estimate.json"
+source_sha256: 8c71fd6bdeb8fd01374f31ff99ce3a53a5c0aab50cfebe3ff995b303b7fafb72
+transforms:
+  - parent: base_link
+    child: lidar
+    translation: [0.10011, 0.0, 0.09874]
+    quaternion: [0.0, 0.0, 0.7071067811865476, 0.7071067811865476]
+    provenance: "Nominal JT128 mounting; body IMU bounding-box centre proxy, not measured MEMS centre"
+  - parent: base_link
+    child: camera_color_optical_frame
+    translation: [0.09974362450818744, 0.03024920791017921, 0.07192741050039463]
+    quaternion: [0.5071507443392211, -0.49210201298477846, 0.4991963525530669, -0.5014346746388976]
+    provenance: "candidate_initial; saved-depth/LiDAR point-plane fit; /home/zhaolab/outdoor_navigation/tests/output/camera_extrinsic_initial_stationary/extrinsic_estimate.json; not factory calibration, not measured truth; nominal body IMU proxy; independent-view translation discrepancy remains; use for interface tests only"

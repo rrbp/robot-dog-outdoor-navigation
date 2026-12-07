@@ -1,0 +1,261 @@
+diff --git a/rtabmap_slam/CMakeLists.txt b/rtabmap_slam/CMakeLists.txt
+index 86e168a..2f04244 100644
+--- a/rtabmap_slam/CMakeLists.txt
++++ b/rtabmap_slam/CMakeLists.txt
+@@ -20,6 +20,16 @@ if(CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
+ endif()
+ 
+ find_package(ament_cmake REQUIRED)
++# Match the installed RTAB core before any transitive OctoMap lookup.
++find_package(octomap 1.9.7 EXACT CONFIG REQUIRED)
++set(octomap_include_root "${CMAKE_CURRENT_BINARY_DIR}/octomap_1_9_include")
++file(MAKE_DIRECTORY "${octomap_include_root}")
++file(CREATE_LINK "${OCTOMAP_INCLUDE_DIRS}/octomap" "${octomap_include_root}/octomap" SYMBOLIC)
++# /usr/include itself is implicit and would lose to the ROS include directory.
++include_directories(BEFORE "${octomap_include_root}")
++
++find_package(yaml-cpp REQUIRED)
++find_package(OpenMP REQUIRED)
+ find_package(cv_bridge REQUIRED)
+ find_package(geometry_msgs REQUIRED)
+ find_package(nav_msgs REQUIRED)
+@@ -44,6 +54,8 @@ find_package(aruco_opencv_msgs)
+ find_package(ros2_aruco_interfaces)
+ find_package(nav2_msgs)
+ 
++include(${OUTDOOR_NAVIGATION_SOURCE_DIR}/opencv_rtabmap.cmake)
++
+ IF(WIN32)
+ add_compile_options(-bigobj)
+ ENDIF(WIN32)
+@@ -100,6 +112,8 @@ ENDIF()
+ 
+ SET(rtabmap_slam_plugins_lib_src
+    src/CoreWrapper.cpp
++   ${OUTDOOR_NAVIGATION_SOURCE_DIR}/online_navigation_map.cpp
++   ${OUTDOOR_NAVIGATION_SOURCE_DIR}/semantic_mask_features.cpp
+ )
+ 
+ # If apriltag_msgs is found, add definition
+@@ -195,6 +209,9 @@ ENDIF(nav2_msgs_FOUND)
+ add_library(rtabmap_slam_plugins SHARED
+    ${rtabmap_slam_plugins_lib_src}
+ )
++target_compile_features(rtabmap_slam_plugins PRIVATE cxx_std_17)
++target_include_directories(rtabmap_slam_plugins PRIVATE ${OUTDOOR_NAVIGATION_SOURCE_DIR})
++target_link_libraries(rtabmap_slam_plugins yaml-cpp OpenMP::OpenMP_CXX)
+ target_include_directories(rtabmap_slam_plugins
+   PUBLIC
+     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+diff --git a/rtabmap_slam/include/rtabmap_slam/CoreWrapper.h b/rtabmap_slam/include/rtabmap_slam/CoreWrapper.h
+index 4dc26b4..acb7b62 100644
+--- a/rtabmap_slam/include/rtabmap_slam/CoreWrapper.h
++++ b/rtabmap_slam/include/rtabmap_slam/CoreWrapper.h
+@@ -78,6 +78,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ #include "rtabmap_msgs/srv/add_link.hpp"
+ 
+ #include "rtabmap_util/MapsManager.h"
++#include <std_srvs/srv/trigger.hpp>
+ 
+ #include "rtabmap_util/ULogToRosout.h"
+ 
+@@ -119,6 +120,9 @@ namespace rtabmap {
+ class StereoDense;
+ }
+ 
++class OnlineNavigationMap;
++class SemanticMaskFeatures;
++
+ namespace rtabmap_slam {
+ 
+ /**
+@@ -331,6 +335,12 @@ private:
+ 
+ private:
+ 	rtabmap::Rtabmap rtabmap_;
++	std::unique_ptr<OnlineNavigationMap> navigationMap_;
++	std::unique_ptr<SemanticMaskFeatures> semanticMask_;
++	rclcpp::Publisher<nav_msgs::msg::OccupancyGrid>::SharedPtr navigationGridPub_;
++	rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr navigationGridFinishSrv_;
++	bool navigationMapSealed_ = false;
++	std::string navigationMapError_;
+ 	bool paused_;
+ 
+ 	UMutex lastPoseMutex_;
+diff --git a/rtabmap_slam/package.xml b/rtabmap_slam/package.xml
+index 5c7881b..5f98e6c 100644
+--- a/rtabmap_slam/package.xml
++++ b/rtabmap_slam/package.xml
+@@ -15,6 +15,7 @@
+   <build_depend>ros_environment</build_depend>
+ 
+   <depend>cv_bridge</depend>
++  <depend>yaml-cpp</depend>
+   <depend>geometry_msgs</depend>
+   <depend>nav_msgs</depend>
+   <depend>nav2_msgs</depend>
+diff --git a/rtabmap_slam/src/CoreWrapper.cpp b/rtabmap_slam/src/CoreWrapper.cpp
+index 94fd551..fb83d9b 100644
+--- a/rtabmap_slam/src/CoreWrapper.cpp
++++ b/rtabmap_slam/src/CoreWrapper.cpp
+@@ -26,6 +26,9 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ */
+ 
+ #include "rtabmap_slam/CoreWrapper.h"
++#include "online_navigation_map.hpp"
++#include "semantic_mask_features.hpp"
++#include <cstring>
+ 
+ #include <stdio.h>
+ #include <thread>
+@@ -637,6 +640,83 @@ CoreWrapper::CoreWrapper(const rclcpp::NodeOptions & options) :
+ 	// Init RTAB-Map
+ 	rtabmap_.init(parameters_, databasePath_);
+ 
++	const auto semanticMaskSocket = this->declare_parameter("semantic_mask_socket", std::string());
++	if(!semanticMaskSocket.empty())
++	{
++		const double semanticMaskTimeout = this->declare_parameter("semantic_mask_startup_timeout", 30.0);
++		semanticMask_.reset(new SemanticMaskFeatures(semanticMaskSocket, parameters_, semanticMaskTimeout));
++		RCLCPP_INFO(this->get_logger(), "rtabmap: Semantic BoW masking enabled via %s (startup_timeout=%.1fs).",
++			semanticMaskSocket.c_str(), semanticMaskTimeout);
++	}
++
++	// The formal map reuses native grids in a worker, not MapsManager's preview.
++	const auto navigationConfig = this->declare_parameter("navigation_grid_config", std::string());
++	const auto navigationOutput = this->declare_parameter("navigation_grid_output", std::string());
++	if(!navigationConfig.empty())
++	{
++		rclcpp::PublisherOptions navigationPubOptions;
++		navigationPubOptions.use_intra_process_comm = rclcpp::IntraProcessSetting::Disable;
++		navigationGridPub_ = this->create_publisher<nav_msgs::msg::OccupancyGrid>(
++			"navigation_grid", rclcpp::QoS(1).reliable().transient_local(), navigationPubOptions);
++		navigationMap_.reset(new OnlineNavigationMap(navigationConfig, navigationOutput, parameters_,
++			[this](cv::Mat map, float xMin, float yMin, float resolution, double stamp) {
++				if(!rclcpp::ok(this->get_node_base_interface()->get_context())) return;
++				nav_msgs::msg::OccupancyGrid message;
++				message.header.frame_id = mapFrameId_;
++				message.header.stamp = rclcpp::Time(static_cast<int64_t>(stamp * 1e9));
++				message.info.resolution = resolution;
++				message.info.width = map.cols;
++				message.info.height = map.rows;
++				message.info.origin.position.x = xMin;
++				message.info.origin.position.y = yMin;
++				message.info.origin.orientation.w = 1.0;
++				message.data.resize(map.total());
++				std::memcpy(message.data.data(), map.data, map.total());
++				navigationGridPub_->publish(message);
++			}));
++		navigationGridFinishSrv_ = this->create_service<std_srvs::srv::Trigger>(
++			"finalize_navigation_grid",
++			[this](const std::shared_ptr<rmw_request_id_t>,
++			       const std::shared_ptr<std_srvs::srv::Trigger::Request>,
++			       std::shared_ptr<std_srvs::srv::Trigger::Response> response) {
++				if(!navigationMapError_.empty())
++				{
++					response->success = false;
++					response->message = navigationMapError_;
++					return;
++				}
++				// Same callback group as processing: drain its existing slot once,
++				// then forbid graph writes between sealing and native DB close.
++				const bool previouslyPaused = paused_;
++				paused_ = true;
++				processAsync();
++				if(!navigationMapError_.empty())
++				{
++					paused_ = previouslyPaused;
++					response->success = false;
++					response->message = navigationMapError_;
++					return;
++				}
++				navigationMapSealed_ = true;
++				try
++				{
++					navigationMap_->finish(rtabmap_);
++				}
++				catch(const std::exception & error)
++				{
++					// A failed map export must not abort RTAB's database recording.
++					navigationMapSealed_ = false;
++					paused_ = previouslyPaused;
++					response->success = false;
++					response->message = error.what();
++					return;
++				}
++				response->success = true;
++				response->message = "Formal grid and optimized poses saved from the same native graph";
++			}, rclcpp::ServicesQoS(), processingCallbackGroup_);
++		RCLCPP_INFO(get_logger(), "Formal online navigation grid enabled: %s", navigationConfig.c_str());
++	}
++
+ 	if(rtabmap_.getMemory())
+ 	{
+ 		if(useSavedMap_)
+@@ -993,6 +1073,8 @@ CoreWrapper::CoreWrapper(const rclcpp::NodeOptions & options) :
+ 
+ CoreWrapper::~CoreWrapper()
+ {
++	// Wait for the value-owned worker while its publication callback is alive.
++	navigationMap_.reset();
+ 	if(transformThread_)
+ 	{
+ 		tfThreadRunning_ = false;
+@@ -2045,6 +2127,12 @@ void CoreWrapper::commonSensorDataCallback(
+ void CoreWrapper::processAsync()
+ {
+ 	UScopeMutex lock(syncDataMutex_);
++	if(navigationMapSealed_)
++	{
++		syncData_.valid = false;
++		syncTimer_->cancel();
++		return;
++	}
+ 
+ 	if(triggerNewMapBeforeNextUpdate_)
+ 	{
+@@ -2400,6 +2488,24 @@ void CoreWrapper::process(
+ 			rtabmapROSStats_.clear();
+ 		}
+ 
++		if(semanticMask_ && data.id() >= 0 && !data.imageRaw().empty() && data.keypoints().empty())
++		{
++			auto ctx = this->get_node_base_interface()->get_context();
++			const auto stats = semanticMask_->apply(data, [ctx]() { return rclcpp::ok(ctx); });
++			if(!stats.applied)
++			{
++				return;
++			}
++			if(stats.frames == 1 || (stats.frames % 60) == 0)
++			{
++				RCLCPP_INFO(this->get_logger(),
++					"SEMANTIC_MASK frames=%llu zero_mask=%llu mean_ipc_ms=%.2f max_ipc_ms=%.2f mean_ext_ms=%.2f mean_kpts=%.1f",
++					static_cast<unsigned long long>(stats.frames),
++					static_cast<unsigned long long>(stats.zeroMaskFrames),
++					stats.meanIpcMs, stats.maxIpcMs, stats.meanExtMs, stats.meanKpts);
++			}
++		}
++
+ 		timeMsgConversion += timer.ticks();
+ 		if(rtabmap_.process(data, odom, covariance, odomVelocity, externalStats))
+ 		{
+@@ -2510,6 +2616,19 @@ void CoreWrapper::process(
+ 
+ 				// Publish local graph, info
+ 				this->publishStats(stamp);
++				if(navigationMap_ && !navigationMapSealed_ && navigationMapError_.empty())
++				{
++					try
++					{
++						navigationMap_->noteUpdate(rtabmap_);
++						if(navigationMap_->ready()) navigationMap_->submit(rtabmap_, stamp.seconds());
++					}
++					catch(const std::exception & error)
++					{
++						navigationMapError_ = error.what();
++						RCLCPP_ERROR(get_logger(), "Formal navigation grid stopped; RTAB recording continues: %s", error.what());
++					}
++				}
+ 
+ 				// update goal if planning is enabled
+ 				if(!currentMetricGoal_.isNull())

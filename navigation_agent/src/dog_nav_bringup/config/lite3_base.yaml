@@ -1,0 +1,39 @@
+# lite3_base_bridge (dog_nav_base): Nav2 /cmd_vel <-> DEEP Robotics Lite3 jy_exe UDP.
+# Protocol and safety rules: docs/lite3_base_bridge.md. Speed limits start low; raise only after field tests.
+lite3_base_bridge:
+  ros__parameters:
+    robot_ip: "192.168.1.120"      # motion host over the back Ethernet port (box: 192.168.1.210)
+    command_port: 43893            # jy_exe command port
+    state_listen_ip: "0.0.0.0"
+    state_listen_port: 43897       # jy_exe sends 0x0901 here once network.toml lists this computer
+    send_rate_hz: 20.0             # velocity packets while in control (team tools: 20 Hz)
+    heartbeat_rate_hz: 4.0         # vendor: >= 2 Hz
+    cmd_timeout_s: 0.15            # /cmd_vel lease; older -> zero velocity
+    state_timeout_s: 0.2           # state older -> fault (team tools: 0.2 s)
+    idle_release_s: 1.0            # no non-zero command for this long -> zero + MANUAL, back to ARMED
+    deadband: 0.005                # |v| or |w| below this counts as zero
+    max_vx: 0.3                    # m/s forward (vendor MPC default 0.3, upper 0.4)
+    max_reverse_vx: 0.1            # m/s backward (recovery back-up)
+    max_vy: 0.0                    # m/s lateral; legacy route mode disables lateral commands
+    max_wz: 0.4                    # rad/s (vendor MPC default)
+    max_vy_measured: 0.15          # legacy snapshot parameter; no longer used to derive fault thresholds
+    measured_speed_margin: 0.2     # legacy snapshot parameter; use explicit limits below
+    measured_vx_limit: 0.5        # m/s; independent of commanded max_vx (field profile uses 1.2)
+    measured_vy_limit: 0.35       # m/s; independent of commanded max_vy (field profile uses 0.7)
+    measured_wz_limit: 0.6        # rad/s; independent of commanded max_wz
+    measured_wz_trip_margin: 0.05 # rad/s above measured_wz_limit trips on a single sample
+    measured_wz_confirm_s: 0.020  # smaller excursions must persist in fresh telemetry
+    fast_measured_vx_limit: 1.8   # m/s; applies only to confirmed optional fast mode
+    max_tilt_deg: 10.0             # roll / pitch above -> fault
+    ready_basic_state: 6           # 0x0901 basic_state that allows motion (team tools)
+    forward_sign: 1                # vendor bridge: linear.x as is
+    lateral_sign: 1                # vendor bridge: linear.y as is (ROS left positive)
+    yaw_sign: -1                   # vendor bridge: angular.z negated
+    cmd_vel_topic: "/cmd_vel"      # Nav2 collision_monitor output
+    odom_topic: "/odom"
+    publish_odom_tf: true          # odom -> base_link from the robot's leg odometry; set false if the
+                                   # mapping module publishes odom -> base_link itself
+    odom_frame: "odom"
+    base_frame: "base_link"
+    state_topic: "/dog/base_state"
+    battery_topic: "/dog/battery"

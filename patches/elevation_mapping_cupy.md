@@ -1,0 +1,21 @@
+# elevation_mapping_cupy: reviewed ROS2 integration changes
+
+Base: official v2.2.0, commit `f618dd8b2eb49db511601c0db780d073434859e2`. The imported Git baseline is tagged `upstream-v2.2.0`. The complete patch is committed as `50c4bf58869bd88dfe88aab1400170c464457241` on `codex/outdoor-terrain`, identical on Windows and the board. Review with:
+
+```bash
+git -C third_party/elevation_mapping_cupy diff upstream-v2.2.0
+```
+
+The ROS2 release retains semantic parameters but does not construct or update semantic layers. The patch restores the official MEM `pointcloud_class_average.py` and its base-class module from official commit `20a8a26b67a995b43eb44c23568854d1fed82a52`; their MIT notices are preserved. Other fusion algorithms are not enabled.
+
+The six probability fields are road, sidewalk, building, vegetation, terrain, and other. Geometry clouds retain the native elevation algorithm. Probability clouds only classify an existing valid surface cell when their height differs by at most `semantic_height_tolerance=0.15 m`; they do not fuse the shared depth exposure again into height or variance. The probability sum and denominator use the same accepted points. The official exponential average uses its default previous-observation weight 0.5. NaN means no classification observation; zero is a valid probability. Cleared/newly exposed map cells become unknown. Map shifts and exported probabilities use the same corrected row/column convention as geometry.
+
+The patch also corrects two upstream ROS interface defects: GridMap pose uses the map array's quantized center, and TF lookup uses the measurement timestamp exclusively. It waits up to 0.2 s for that exact TF, then skips the observation if unavailable. The official TF listener creates a separate node and executor thread; map callbacks run serially in a SingleThreadedExecutor. The first integration used a two-thread executor, but actual Jazzy replay exposed its main-thread busy loop while both workers were idle (captured by py-spy). Only consumed geometry advances the map pose clock, so delayed classifications and skipped future observations cannot move the local map to a different acquisition pose. The three project point-cloud subscriptions use reliable DDS with a depth of 10, matching their publishers. Changing reliability alone did not resolve the executor scheduling issue. Per-input acceptance/empty/TF-missing counters, accepted semantic-point totals, observation age, conversion/TF/fusion wall time, and map publication time are logged every 10 s. Fusion timing synchronizes this CUDA context before recording elapsed time.
+
+The node's variance still omits LIO pose covariance: upstream passes zero position/orientation variance into fusion. Its neural traversability estimate is not a verified robot feasibility result. No smoothing/inpainting, artificial initial ground, or extra TF publisher is enabled by our configuration.
+
+`application/scripts/build_elevation.sh` restores the native entry script's executable bit, which Windows ZIP extraction does not retain, before symlink installation. This executable-mode change is also included in the patch. The actual ROS executable is `elevation_mapping_cupy elevation_mapping_node.py`.
+
+Evidence already obtained: native GPU node initialization with zero initially valid cells; CUDA/NVRTC execution and cv_bridge conversion; SegFormer GPU inference on one saved RGB frame; a separate synthetic two-point check of probability averaging, geometry independence, height rejection, map shifting, unknown cells and GridMap probability extraction. These checks do not measure semantic accuracy or terrain accuracy. Saved-data integration evidence is recorded separately by the application replay runs; the first full run exposed a zero semantic timestamp in the application. That issue was fixed before the retained final full192_stack_v3 run; obsolete debugging outputs/logs were removed under tests/cleanup_manifest.json.
+
+The complete stage verification, runtime commands and retained limitations are in `elevation_gpu_verification.md`. Exact files, source pins and patch checksum: `elevation_sources.json`. Full diff: `elevation_mapping_cupy_mem.patch`.

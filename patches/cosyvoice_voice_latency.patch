@@ -1,0 +1,29 @@
+--- a/cosyvoice/cli/model.py
++++ b/cosyvoice/cli/model.py
+@@ -360,13 +360,15 @@
+             worker.start()
+             if stream is True:
+                 token_offset = 0
+-                prompt_token_pad = int(np.ceil(flow_prompt_speech_token.shape[1] / self.token_hop_len) * self.token_hop_len - flow_prompt_speech_token.shape[1])
++                # Grow chunks within this utterance, not across later utterances.
++                token_hop_len = self.token_hop_len
++                prompt_token_pad = int(np.ceil(flow_prompt_speech_token.shape[1] / token_hop_len) * token_hop_len - flow_prompt_speech_token.shape[1])
+                 while True:
+                     if producer.done():
+                         producer.result()
+                     if cancel_event.wait(0.1):
+                         return
+-                    this_token_hop_len = self.token_hop_len + prompt_token_pad if token_offset == 0 else self.token_hop_len
++                    this_token_hop_len = token_hop_len + prompt_token_pad if token_offset == 0 else token_hop_len
+                     if len(self.tts_speech_token_dict[this_uuid]) - token_offset >= this_token_hop_len + self.flow.pre_lookahead_len:
+                         this_tts_speech_token = torch.tensor(self.tts_speech_token_dict[this_uuid][:token_offset + this_token_hop_len + self.flow.pre_lookahead_len]).unsqueeze(dim=0)
+                         this_tts_speech = self.token2wav(token=this_tts_speech_token,
+@@ -378,7 +380,7 @@
+                                                          stream=stream,
+                                                          finalize=False)
+                         token_offset += this_token_hop_len
+-                        self.token_hop_len = min(self.token_max_hop_len, self.token_hop_len * self.stream_scale_factor)
++                        token_hop_len = min(self.token_max_hop_len, token_hop_len * self.stream_scale_factor)
+                         if cancel_event.is_set():
+                             return
+                         yield {'tts_speech': this_tts_speech.cpu()}

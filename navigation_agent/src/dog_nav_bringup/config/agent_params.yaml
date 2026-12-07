@@ -1,0 +1,32 @@
+# Tunable parameters of the navigation agent (handoff manual 6.2). Initial values, to be tuned by testing.
+# ROS parameter file for place_registry and nav_executive ("/**" = every node given this file);
+# agent_core reads the same file. Never hard-code these values in code.
+/**:
+  ros__parameters:
+    map_root: "/home/zhaolab/outdoor_navigation/navigation_agent/maps/sample"  # contains current -> <map_version>
+    min_score: 0.6                # find_place / find_road: drop candidates below this
+    ambiguity_margin: 0.1         # top-two score gap below this -> ambiguous
+    confirm_distance_m: 300.0     # legacy compatibility only; no navigation confirmation threshold
+    nominal_speed: 0.5            # m/s, for est_duration_s; keep equal to the real speed limit
+                                  # (manual initial value 0.8; 0.5 = simulated robot's vx_max)
+    loc_timeout_s: 2.0            # /localization/status older than this -> UNKNOWN
+    loc_lost_timeout_s: 5.0       # LOST longer than this -> cancel task
+    edge_match_max_dist_m: 3.0    # max distance from pose to route edge for current_edge
+    default_close_ttl_min: 120.0  # close_road default duration
+    max_events: 50                # events kept in the status record
+    llm_timeout_s: 20.0           # single LLM request timeout
+    max_tool_calls_per_turn: 8    # tool-call cap per user turn
+    # added in phase 3 (not in manual 6.2 originally)
+    already_there_radius_m: 1.0   # start_navigation ALREADY_THERE when this close to approach_pose (or inside area_polygon)
+    battery_topic: ""             # sensor_msgs/BatteryState topic; empty = no battery field
+    robot_base_frame: "base_link"
+    # added in phase 4
+    llm_base_url: "http://127.0.0.1:8000/v1"   # local vLLM, listens on 127.0.0.1 only
+    # added in phase 5: conversation history compaction (dog_nav_agent/history.py)
+    history_token_budget: 4000    # estimated tokens of conversation history (system prompt + tools not counted);
+                                  # append-only below this, one compaction step to half of it above
+    history_full_turns_min: 2     # newest turns always kept in full by a compaction step
+    history_max_turns: 30         # more turns than this also triggers a compaction step
+    # route-graph edge classes the dog must never use (manual 8.2: no stairs). Removed from the graph
+    # before Route Server loads it (nav2.launch.py and nav_executive). [""] = none forbidden.
+    forbidden_edge_classes: ["stairs"]

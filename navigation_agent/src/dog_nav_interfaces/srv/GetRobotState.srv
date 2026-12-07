@@ -1,0 +1,14 @@
+---
+bool has_pose
+geometry_msgs/Pose2D pose       # TF map->base_link
+string localization_state       # OK / DEGRADED / LOST / UNKNOWN
+bool has_nearest_node
+uint16 nearest_node_id          # nearest route-graph node
+string nearest_node_name        # empty = unnamed
+bool has_at_place
+string at_place_id              # place whose area_polygon contains the pose
+string at_place_name
+bool has_battery
+float32 battery_pct             # only when a battery topic exists
+string active_task_id           # empty = no active task
+string map_version

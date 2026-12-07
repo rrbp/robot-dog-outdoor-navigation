@@ -1,0 +1,142 @@
+--- a/cosyvoice/hifigan/generator.py
++++ b/cosyvoice/hifigan/generator.py
+@@ -317,6 +317,31 @@
+         return sine_waves, uv, noise
+ 
+ 
++    def forward_stream(self, f0, rad_prefix, frame_offset):
++        # f0 is at audio rate for the decode window; rad_prefix is [batch, harmonics, mel frames].
++        sample_offset = frame_offset * self.upsample_scale
++        stable_frames = 0 if rad_prefix is None else rad_prefix.shape[-1]
++        new_f0 = f0[:, (stable_frames - frame_offset) * self.upsample_scale:]
++        fn = torch.multiply(new_f0, torch.FloatTensor([[range(1, self.harmonic_num + 2)]]).to(f0.device))
++        rad = (fn / self.sampling_rate) % 1
++        if rad_prefix is None:
++            rad[:, 0, :] = rad[:, 0, :] + self.rand_ini.to(rad.device)
++        rad = F.interpolate(rad.transpose(1, 2), scale_factor=1 / self.upsample_scale,
++                            mode='linear')
++        rad_prefix = rad if rad_prefix is None else torch.cat([rad_prefix, rad], dim=2)
++        # Match the native scan's dtype, layout and prefix length. A scalar carry
++        # changes FP32 rounding; the error is magnified by the audio-rate scale.
++        # Rebuild the entire decode window, including its left context, from this scan.
++        angle = torch.cumsum(rad_prefix.transpose(1, 2), dim=1)[:, frame_offset:] * 2 * np.pi
++        angle = F.interpolate(angle.transpose(1, 2) * self.upsample_scale,
++                              scale_factor=self.upsample_scale, mode='nearest').transpose(1, 2)
++        sine = torch.sin(angle) * self.sine_amp
++        uv = self._f02uv(f0)
++        noise_amp = uv * self.noise_std + (1 - uv) * self.sine_amp / 3
++        noise = noise_amp * self.sine_waves[:, sample_offset:sample_offset + f0.shape[1]].to(f0.device)
++        return sine * uv + noise, rad_prefix
++
++
+ class SourceModuleHnNSF(torch.nn.Module):
+     """ SourceModule for hn-nsf
+     SourceModule(sampling_rate, harmonic_num=0, sine_amp=0.1,
+@@ -373,6 +398,12 @@
+         else:
+             noise = torch.randn_like(uv) * self.sine_amp / 3
+         return sine_merge, noise, uv
++
++
++    def forward_stream(self, x, rad_prefix, frame_offset):
++        with torch.no_grad():
++            sine_wavs, rad_prefix = self.l_sin_gen.forward_stream(x, rad_prefix, frame_offset)
++        return self.l_tanh(self.l_linear(sine_wavs)), rad_prefix
+ 
+ 
+ class HiFTGenerator(nn.Module):
+@@ -669,6 +700,25 @@
+         self.conv_pre_look_right = conv_pre_look_right
+         self.f0_predictor = f0_predictor
+ 
++        # Conservative finite receptive-field bound in mel frames. Sum both branches
++        # at each fusion; keep native convolutions/STFT rather than reimplement them.
++        self.samples_per_frame = int(np.prod(upsample_rates) * istft_params['hop_len'])
++        left_frames = sum(layer.causal_padding for layer in self.f0_predictor.condnet
++                          if isinstance(layer, CausalConv1d) and layer.causal_type == 'left')
++        left_frames += conv_pre_look_right
++        scale = 1
++        for i, up in enumerate(self.ups):
++            scale *= int(up.upsample.scale_factor)
++            blocks = self.resblocks[i * self.num_kernels:(i + 1) * self.num_kernels]
++            residual_left = max(sum(conv.causal_padding for conv in list(block.convs1) + list(block.convs2))
++                                for block in blocks)
++            source_block = self.source_resblocks[i]
++            source_left = sum(conv.causal_padding for conv in list(source_block.convs1) + list(source_block.convs2))
++            left_frames += (up.causal_padding + source_left + residual_left + 1) / scale
++        left_frames += (sum(layer.causal_padding for layer in self.source_downs) + self.conv_post.causal_padding + 1) / scale
++        left_frames += istft_params['n_fft'] / self.samples_per_frame
++        self.stream_context_frames = int(np.ceil(left_frames)) + 1
++
+     def decode(self, x: torch.Tensor, s: torch.Tensor = torch.zeros(1, 1, 0), finalize: bool = True) -> torch.Tensor:
+         s_stft_real, s_stft_imag = self._stft(s.squeeze(1))
+         if finalize is True:
+@@ -724,6 +774,31 @@
+         else:
+             generated_speech = self.decode(x=speech_feat[:, :, :-self.f0_predictor.condnet[0].causal_padding], s=s, finalize=finalize)
+         return generated_speech, s
++
++    @torch.inference_mode()
++    def inference_stream(self, speech_feat, cache, finalize=False):
++        # Neural inference and audio-rate source work use a bounded mel window.
++        # Only the mel-rate F0 and harmonic increments retain the whole prefix.
++        if cache is None:
++            cache = {'mel': speech_feat[:, :, :0], 'f0': speech_feat[:, 0, :0],
++                     'mel_offset': 0, 'speech_offset': 0, 'rad': None}
++        mel = torch.cat([cache['mel'], speech_feat], dim=2)
++        mel_offset = cache['mel_offset']
++        self.f0_predictor.to(torch.float64)
++        f0 = self.f0_predictor(mel.to(torch.float64), finalize=finalize).to(mel)
++        f0 = torch.cat([cache['f0'], f0[:, cache['f0'].shape[1] - mel_offset:]], dim=1)
++        source, rad = self.m_source.forward_stream(
++            self.f0_upsamp(f0[:, None, mel_offset:]).transpose(1, 2), cache['rad'], mel_offset)
++        decode_mel = mel if finalize else mel[:, :, :-self.f0_predictor.condnet[0].causal_padding]
++        speech = self.decode(x=decode_mel, s=source.transpose(1, 2), finalize=finalize)
++        speech = speech[:, cache['speech_offset'] - mel_offset * self.samples_per_frame:]
++        speech_offset = cache['speech_offset'] + speech.shape[1]
++        next_offset = max(0, speech_offset // self.samples_per_frame - self.stream_context_frames)
++        drop = next_offset - mel_offset
++        cache = {'mel': mel[:, :, drop:].clone(),
++                 'f0': f0, 'rad': rad, 'mel_offset': next_offset, 'speech_offset': speech_offset,
++                 'window_frames': mel.shape[2], 'new_frames': speech_feat.shape[2]}
++        return speech, cache
+ 
+ 
+ if __name__ == '__main__':
+--- a/cosyvoice/cli/model.py
++++ b/cosyvoice/cli/model.py
+@@ -514,27 +514,22 @@
+                                              finalize=finalize)
+             flow_end.record()
+             tts_mel = tts_mel[:, :, token_offset * self.flow.token_mel_ratio:]
+-            # append mel cache
+-            if self.hift_cache_dict[uuid] is not None:
+-                hift_cache_mel = self.hift_cache_dict[uuid]['mel']
+-                tts_mel = torch.concat([hift_cache_mel, tts_mel], dim=2)
+-                self.hift_cache_dict[uuid]['mel'] = tts_mel
+-            else:
+-                self.hift_cache_dict[uuid] = {'mel': tts_mel, 'speech_offset': 0}
+             if speed != 1.0:
+                 assert token_offset == 0 and finalize is True, 'speed change only support non-stream inference mode'
+                 tts_mel = F.interpolate(tts_mel, size=int(tts_mel.shape[2] / speed), mode='linear')
+             hift_start.record()
+-            tts_speech, _ = self.hift.inference(speech_feat=tts_mel, finalize=finalize)
++            tts_speech, self.hift_cache_dict[uuid] = self.hift.inference_stream(
++                speech_feat=tts_mel, cache=self.hift_cache_dict[uuid], finalize=finalize)
+             hift_end.record()
+-            tts_speech = tts_speech[:, self.hift_cache_dict[uuid]['speech_offset']:]
+-            self.hift_cache_dict[uuid]['speech_offset'] += tts_speech.shape[1]
+         # Wait only at the chunk-output boundary, which the following .cpu() already requires.
+         # Do not synchronize between Flow/HiFT or block the separate speech-LM CUDA stream.
+         hift_end.synchronize()
+         logging.info('TTS_STAGE uuid=%s token_offset=%d input_tokens=%d finalize=%s fp16=%s '
+-                     'flow_cuda_ms=%.1f hift_cuda_ms=%.1f acoustic_wall_ms=%.1f samples=%d',
++                     'flow_cuda_ms=%.1f hift_cuda_ms=%.1f acoustic_wall_ms=%.1f samples=%d '
++                     'hift_window_frames=%d hift_new_frames=%d hift_cache_frames=%d',
+                      uuid, token_offset, token.shape[1], finalize, self.fp16,
+                      flow_start.elapsed_time(flow_end), hift_start.elapsed_time(hift_end),
+-                     (time.perf_counter() - started) * 1000, tts_speech.shape[1])
++                     (time.perf_counter() - started) * 1000, tts_speech.shape[1],
++                     self.hift_cache_dict[uuid]['window_frames'], self.hift_cache_dict[uuid]['new_frames'],
++                     self.hift_cache_dict[uuid]['mel'].shape[2])
+         return tts_speech

@@ -1,0 +1,25 @@
+# Default offline static occupancy: dense depth, 45-degree ground gate, 8-support fusion.
+worker_threads: 4
+local_grid:
+  Grid/DepthDecimation: '1'
+  Grid/CellSize: '0.05'
+  Grid/3D: 'true'
+  Grid/Sensor: '2'
+  Grid/RangeMax: '20'
+  Grid/NormalsSegmentation: 'true'
+  Grid/MaxGroundAngle: '45'
+  # Zero disables height clipping; it is not a ground-relative height.
+  Grid/MaxObstacleHeight: '0.0'
+  Grid/RayTracing: 'false'
+  Grid/FootprintLength: '0.0'
+  Grid/FootprintWidth: '0.0'
+  Grid/FootprintHeight: '0.0'
+global_grid:
+  Grid/CellSize: '0.3'
+  # Native per-node log-odds: about eight supporting observations for finite maps
+  # comparable to the 480s run; not eight points or an unbounded vote counter.
+  GridGlobal/OccupancyThr: '0.43'
+  GridGlobal/ProbHit: '0.500001'
+  GridGlobal/ProbMiss: '0.49'
+  GridGlobal/FootprintRadius: '0.0'
+  GridGlobal/Eroded: 'false'

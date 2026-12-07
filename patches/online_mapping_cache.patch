@@ -1,0 +1,254 @@
+--- a/application/native_nav/online_navigation_map.cpp
++++ b/application/native_nav/online_navigation_map.cpp
+@@ -8,7 +8,6 @@
+ #include <rtabmap/core/global_map/OccupancyGrid.h>
+ #include <yaml-cpp/yaml.h>
+ #include <omp.h>
+-#include <array>
+ #include <chrono>
+ #include <filesystem>
+ #include <fstream>
+@@ -26,14 +25,20 @@
+ 
+ struct OnlineNavigationMap::Impl {
+     struct Observation {
+-        std::shared_ptr<const SensorData> data;
+         double stamp;
+         int weight;
+     };
+ 
++    struct Unclassified {
++        int id;
++        Transform rawNodePose;
++        SensorData data;
++    };
++
+     struct Revision {
+         std::map<int, Transform> poses;
+         std::map<int, Observation> observations;
++        std::vector<Unclassified> unclassified;
+         std::size_t constraints = 0;
+         double stamp = 0;
+         double snapshotSeconds = 0;
+@@ -41,18 +46,17 @@
+     };
+ 
+     struct Classified {
+-        std::array<float, 3> attitude;
+         cv::Mat ground, obstacles, empty;
+         cv::Point3f viewpoint;
+-        double seconds;
++        double seconds = 0;
+     };
+ 
+     std::filesystem::path output;
+     Publish publish;
+     ParametersMap localParameters, globalParameters;
+-    bool mapFrameProjection = false;
+     std::vector<std::unique_ptr<LocalGridMaker>> makers;
+-    std::map<int, std::shared_ptr<const SensorData>> observations;
++    // Only the worker writes; the owner checks for misses after joining it.
++    // Retain grids across temporary graph disconnections, never fuse absent IDs.
+     std::map<int, Classified> classified;
+     std::map<int, Transform> assembledPoses;
+     std::unique_ptr<LocalGridCache> cache;
+@@ -62,7 +66,7 @@
+ 
+     void assemble(Revision revision);
+     void save(const Revision & revision, const cv::Mat & map, float xMin, float yMin,
+-              double classifySeconds, double fusionSeconds, std::size_t reclassified);
++              double classifySeconds, double fusionSeconds, std::size_t newlyClassified);
+ };
+ 
+ OnlineNavigationMap::OnlineNavigationMap(const std::string & configPath,
+@@ -81,7 +85,6 @@
+     self.globalParameters = self.localParameters;
+     for(const auto & entry : config["global_grid"])
+         self.globalParameters[entry.first.as<std::string>()] = entry.second.as<std::string>();
+-    Parameters::parse(self.localParameters, Parameters::kGridMapFrameProjection(), self.mapFrameProjection);
+     const int workers = config["worker_threads"].as<int>();
+     for(int i = 0; i < workers; ++i)
+         self.makers.emplace_back(new LocalGridMaker(self.localParameters));
+@@ -116,27 +119,19 @@
+         if(revision.final) throw std::runtime_error("No native graph to seal");
+         return;
+     }
+-    for(auto it = self.observations.begin(); it != self.observations.end();) {
+-        if(revision.poses.find(it->first) == revision.poses.end())
+-            it = self.observations.erase(it);
+-        else
+-            ++it;
+-    }
+     const auto & memory = *slam.getMemory();
+     for(const auto & entry : revision.poses) {
+         const int id = entry.first;
+-        const auto cached = self.observations.find(id);
+-        const bool first = cached == self.observations.end();
+-        Transform odom, truth;
++        Transform rawNodePose, truth;
+         int mapId, weight;
+         double sourceStamp;
+         std::string label;
+         std::vector<float> velocity;
+         GPS gps;
+         EnvSensors sensors;
+-        if(!memory.getNodeInfo(id, odom, mapId, weight, label, sourceStamp, truth, velocity, gps, sensors, true))
++        if(!memory.getNodeInfo(id, rawNodePose, mapId, weight, label, sourceStamp, truth, velocity, gps, sensors, true))
+             throw std::runtime_error("Native navigation graph is missing node metadata for " + std::to_string(id));
+-        if(first) {
++        if(self.classified.find(id) == self.classified.end()) {
+             SensorData data = memory.getNodeData(id, true, true, false, false);
+             // Keep the DB observation representation where available, but never
+             // discard an uncompressed modality that has no compressed copy.
+@@ -146,9 +141,9 @@
+             data.setId(id);
+             data.setFeatures({}, {}, {});
+             data.setGlobalDescriptors({});
+-            self.observations.emplace(id, std::make_shared<const SensorData>(std::move(data)));
+-        }
+-        revision.observations.emplace(id, Impl::Observation{self.observations.at(id), sourceStamp, weight});
++            revision.unclassified.push_back({id, std::move(rawNodePose), std::move(data)});
++        }
++        revision.observations.emplace(id, Impl::Observation{sourceStamp, weight});
+         if(revision.final && sourceStamp > revision.stamp)
+             revision.stamp = sourceStamp;
+     }
+@@ -168,17 +163,10 @@
+ void OnlineNavigationMap::Impl::assemble(Revision revision)
+ {
+     const auto begin = Clock::now();
+-    struct Work {
+-        int id;
+-        Classified grid;
+-    };
+-    std::vector<Work> work;
+-    std::size_t reclassified = 0;
+     bool rebuild = !occupancy;
+     for(const auto & [id, pose] : assembledPoses) {
+         const auto now = revision.poses.find(id);
+         if(now == revision.poses.end()) {
+-            classified.erase(id);
+             rebuild = true;
+         } else {
+             // Do not let the native displacement threshold keep a stale pose.
+@@ -186,43 +174,43 @@
+                 rebuild |= pose[k] != now->second[k];
+         }
+     }
+-    for(const auto & [id, pose] : revision.poses) {
+-        float roll, pitch, yaw;
+-        pose.getEulerAngles(roll, pitch, yaw);
+-        const std::array<float, 3> attitude{roll, pitch, mapFrameProjection ? pose.z() : 0};
+-        const auto grid = classified.find(id);
+-        if(grid == classified.end() || grid->second.attitude != attitude) {
+-            work.push_back({id, Classified{attitude, {}, {}, {}, {}, 0}});
+-            if(grid != classified.end()) {
+-                ++reclassified;
+-                rebuild = true;
+-            } else if(!assembledPoses.empty() && id < assembledPoses.rbegin()->first) {
++    if(!rebuild && !assembledPoses.empty()) {
++        const auto lastAssembled = revision.poses.lower_bound(assembledPoses.rbegin()->first);
++        for(auto it = revision.poses.begin(); it != lastAssembled; ++it) {
++            if(assembledPoses.find(it->first) == assembledPoses.end()) {
+                 // A newly connected older ID must be fused in source-ID order.
+                 rebuild = true;
++                break;
+             }
+         }
+     }
+ 
+-    // Ground classification depends on the graph pose's gravity direction;
+-    // workers use only observation and pose values from this same revision.
++    // As in Memory::createSignature, level the observation with its raw odom
++    // pose. Native 3D local grids return to base frame; optimized poses only
++    // place those grids in the global map, without changing their labels.
+     const auto & poses = revision.poses;
+-    const auto & inputs = revision.observations;
+-    const int workers = static_cast<int>(makers.size());
+-    omp_set_dynamic(0);
+-    omp_set_max_active_levels(1);
+-    #pragma omp parallel for num_threads(workers) schedule(dynamic, 1)
+-    for(std::size_t i = 0; i < work.size(); ++i) {
+-        auto & [id, grid] = work[i];
+-        const auto started = Clock::now();
+-        SensorData data = *inputs.at(id).data;
+-        data.uncompressData();
+-        Signature node(data);
+-        node.setPose(poses.at(id));
+-        makers[omp_get_thread_num()]->createLocalMap(node, grid.ground, grid.obstacles, grid.empty, grid.viewpoint);
+-        grid.seconds = std::chrono::duration<double>(Clock::now() - started).count();
+-    }
+-    for(auto & [id, grid] : work)
+-        classified.insert_or_assign(id, std::move(grid));
++    auto & inputs = revision.unclassified;
++    const std::size_t newlyClassified = inputs.size();
++    if(newlyClassified != 0) {
++        std::vector<Classified> grids(newlyClassified);
++        const int workers = static_cast<int>(makers.size());
++        omp_set_dynamic(0);
++        omp_set_max_active_levels(1);
++        #pragma omp parallel for num_threads(workers) schedule(dynamic, 1)
++        for(std::size_t i = 0; i < newlyClassified; ++i) {
++            auto & input = inputs[i];
++            auto & grid = grids[i];
++            const auto started = Clock::now();
++            input.data.uncompressData();
++            Signature node(input.data);
++            node.setPose(input.rawNodePose);
++            makers[omp_get_thread_num()]->createLocalMap(node, grid.ground, grid.obstacles, grid.empty, grid.viewpoint);
++            grid.seconds = std::chrono::duration<double>(Clock::now() - started).count();
++        }
++        for(std::size_t i = 0; i < newlyClassified; ++i)
++            classified.emplace(inputs[i].id, std::move(grids[i]));
++        inputs.clear();
++    }
+ 
+     const auto fusionStarted = Clock::now();
+     if(rebuild) {
+@@ -231,9 +219,11 @@
+         occupancy.reset(new OccupancyGrid(cache.get(), globalParameters));
+     }
+     const float localSize = makers.front()->getCellSize();
+-    for(const auto & [id, grid] : classified) {
+-        if(rebuild || assembledPoses.find(id) == assembledPoses.end())
++    for(const auto & [id, pose] : poses) {
++        if(rebuild || assembledPoses.find(id) == assembledPoses.end()) {
++            const auto & grid = classified.at(id);
+             cache->add(id, grid.ground, grid.obstacles, grid.empty, localSize, grid.viewpoint);
++        }
+     }
+     occupancy->update(poses);
+     float xMin = 0, yMin = 0;
+@@ -247,18 +237,18 @@
+     std::ostringstream summary;
+     summary << "ONLINE_NAV stamp=" << std::setprecision(17) << revision.stamp
+             << " nodes=" << poses.size() << " middle=" << middle
+-            << " classified=" << work.size() << " reclassified=" << reclassified
++            << " classified=" << newlyClassified << " reclassified=0"
+             << " rebuilt=" << rebuild << " snapshot_s=" << revision.snapshotSeconds
+             << " classify_s=" << classifySeconds << " fusion_s=" << fusionSeconds;
+     std::cout << summary.str() << std::endl;
+     if(revision.final)
+-        save(revision, map, xMin, yMin, classifySeconds, fusionSeconds, reclassified);
++        save(revision, map, xMin, yMin, classifySeconds, fusionSeconds, newlyClassified);
+     if(!map.empty())
+         publish(map, xMin, yMin, occupancy->getCellSize(), revision.stamp);
+ }
+ 
+ void OnlineNavigationMap::Impl::save(const Revision & revision, const cv::Mat & map,
+-        float xMin, float yMin, double classifySeconds, double fusionSeconds, std::size_t reclassified)
++        float xMin, float yMin, double classifySeconds, double fusionSeconds, std::size_t newlyClassified)
+ {
+     if(map.empty()) throw std::runtime_error("No native navigation grid to seal");
+     const auto localization = output / "localization";
+@@ -329,7 +319,9 @@
+             << ",\"final_snapshot_wall_seconds\":" << revision.snapshotSeconds
+             << ",\"final_classification_wall_seconds\":" << classifySeconds
+             << ",\"final_assembly_wall_seconds\":" << fusionSeconds
+-            << ",\"final_reclassified_nodes\":" << reclassified
++            << ",\"final_classified_nodes\":" << newlyClassified
++            << ",\"final_reclassified_nodes\":0"
++            << ",\"classification_basis\":\"raw_signature_odometry_pose\""
+             << ",\"policy\":\"Native full optimized graph and native log-odds fusion in ascending positive node ID order; unobserved remains unknown\""
+             << ",\"limitations\":\"Static geometric candidate, not verified robot traversability; no footprint inflation, ray-free inference, inpainting or semantic vehicle removal\""
+             << ",\"native_parameters\":{";

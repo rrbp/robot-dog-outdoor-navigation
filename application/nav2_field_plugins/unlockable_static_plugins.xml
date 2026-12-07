@@ -1,0 +1,5 @@
+<library path="unlockable_static_layer">
+  <class type="outdoor_navigation::UnlockableStaticLayer" base_class_type="nav2_costmap_2d::Layer">
+    <description>Refined static map layer that temporarily unlocks static occupied cells confirmed free by live perception.</description>
+  </class>
+</library>

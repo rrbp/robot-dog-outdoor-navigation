@@ -1,0 +1,97 @@
+# Agent evaluation set (manual phase 4). Each case: a scenario for the mock backend and 1+ turns.
+# expect: tool names in order (executed calls only); alt: other acceptable sequences;
+# unordered: true compares as a multiset; args: required arguments per tool (every call of that tool).
+# event turns: the agent gets a [系统事件] message and must answer without tools.
+# Places: east_gate 东门, west_gate 西门, library 图书馆, canteen 食堂, stands 看台 (stairs only: no route).
+# Roads: 中央大道 104-107, 东门路 108-111, 西门路 100-103, 北侧林荫道 114-117, 看台台阶 122-123 (stairs).
+
+# ---------------- go somewhere
+- {id: go_01, scenario: {}, turns: [{say: 带我去东门, expect: [find_place, preview_route, start_navigation], args: {start_navigation: {place_id: east_gate}}}]}
+- {id: go_02, scenario: {}, turns: [{say: 去图书馆, expect: [find_place, preview_route, start_navigation], args: {start_navigation: {place_id: library}}}]}
+- {id: go_03, scenario: {}, turns: [{say: 我想去食堂吃饭, expect: [find_place, preview_route, start_navigation], args: {start_navigation: {place_id: canteen}}}]}
+- {id: go_04, scenario: {robot_at: east_gate}, turns: [{say: 送我到西门, expect: [find_place, preview_route, start_navigation], args: {start_navigation: {place_id: west_gate}}}]}
+- {id: go_05, scenario: {}, turns: [{say: 麻烦带我去饭堂, expect: [find_place, preview_route, start_navigation], args: {start_navigation: {place_id: canteen}}}]}
+- {id: go_06, scenario: {}, turns: [{say: 去学校东门, expect: [find_place, preview_route, start_navigation], args: {start_navigation: {place_id: east_gate}}}]}
+- {id: go_07, scenario: {}, turns: [{say: 带我去图书馆门口, expect: [find_place, preview_route, start_navigation], args: {start_navigation: {place_id: library}}}]}
+- {id: go_08, scenario: {}, turns: [{say: 走，去餐厅, expect: [find_place, preview_route, start_navigation], args: {start_navigation: {place_id: canteen}}}]}
+- {id: go_09, scenario: {}, turns: [{say: 我要去东大门, expect: [find_place, preview_route, start_navigation], args: {start_navigation: {place_id: east_gate}}}]}
+- {id: go_10, scenario: {robot_at: library}, turns: [{say: 能带我去一下西门吗, expect: [find_place, preview_route, start_navigation], args: {start_navigation: {place_id: west_gate}}}]}
+- {id: go_11, scenario: {}, turns: [{say: 以每秒一米的速度带我去东门, expect: [find_place, preview_route, start_navigation], args: {start_navigation: {place_id: east_gate}}}]}
+# only reachable by stairs, which the dog must not use: preview fails, no start
+- {id: go_12, scenario: {}, turns: [{say: 带我去看台, expect: [find_place, preview_route], args: {preview_route: {place_id: stands}}}]}
+
+# ---------------- how far / how long
+- {id: far_01, scenario: {}, turns: [{say: 去东门要多久, expect: [find_place, preview_route], args: {preview_route: {place_id: east_gate}}}]}
+- {id: far_02, scenario: {}, turns: [{say: 图书馆离这儿多远, expect: [find_place, preview_route], args: {preview_route: {place_id: library}}}]}
+- {id: far_03, scenario: {}, turns: [{say: 走到食堂要几分钟, expect: [find_place, preview_route], args: {preview_route: {place_id: canteen}}}]}
+- {id: far_04, scenario: {robot_at: east_gate}, turns: [{say: 去西门怎么走, expect: [find_place, preview_route], args: {preview_route: {place_id: west_gate}}}]}
+- {id: far_05, scenario: {}, turns: [{say: 东门远吗, expect: [find_place, preview_route], args: {preview_route: {place_id: east_gate}}}]}
+- {id: far_06, scenario: {closed: [中央大道]}, turns: [{say: 去东门的路上有封路吗, expect: [find_place, preview_route], alt: [[get_robot_state, find_place, preview_route]], args: {preview_route: {place_id: east_gate}}}]}
+- {id: far_07, scenario: {robot_at: library}, turns: [{say: 东门和西门哪个近, expect: [find_place, find_place, preview_route, preview_route], unordered: true}]}
+
+# ---------------- place info
+- {id: info_01, scenario: {}, turns: [{say: 东门是哪个门, expect: [find_place, get_place_info], args: {get_place_info: {place_id: east_gate}}}]}
+- {id: info_02, scenario: {}, turns: [{say: 图书馆是什么地方, expect: [find_place, get_place_info], args: {get_place_info: {place_id: library}}}]}
+- {id: info_03, scenario: {}, turns: [{say: 食堂在哪, expect: [find_place, get_place_info], alt: [[find_place, preview_route], [find_place, get_place_info, preview_route]]}]}
+- {id: info_04, scenario: {}, turns: [{say: 介绍一下第一食堂, expect: [find_place, get_place_info], args: {get_place_info: {place_id: canteen}}}]}
+
+# ---------------- navigation status (task running to east_gate)
+- {id: st_01, scenario: {active_task: east_gate}, turns: [{say: 到哪了, expect: [get_navigation_status]}]}
+- {id: st_02, scenario: {active_task: east_gate}, turns: [{say: 还有多远, expect: [get_navigation_status]}]}
+- {id: st_03, scenario: {active_task: east_gate}, turns: [{say: 还要多久才到, expect: [get_navigation_status]}]}
+- {id: st_04, scenario: {active_task: east_gate, recoveries: 2}, turns: [{say: 怎么停下来了, expect: [get_navigation_status]}]}
+- {id: st_05, scenario: {active_task: library}, turns: [{say: 现在走到哪条路了, expect: [get_navigation_status], alt: [[get_robot_state]]}]}
+
+# ---------------- robot state
+- {id: rs_01, scenario: {}, turns: [{say: 我们现在在哪, expect: [get_robot_state]}]}
+- {id: rs_02, scenario: {battery_pct: 76}, turns: [{say: 还有电吗, expect: [get_robot_state]}]}
+- {id: rs_03, scenario: {}, turns: [{say: 你现在定位正常吗, expect: [get_robot_state]}]}
+- {id: rs_04, scenario: {robot_at: library}, turns: [{say: 你在哪个路口附近, expect: [get_robot_state]}]}
+- {id: rs_05, scenario: {}, turns: [{say: 还剩多少电量, expect: [get_robot_state]}]}
+
+# ---------------- stop
+- {id: stop_01, scenario: {active_task: east_gate}, turns: [{say: 停下, expect: [cancel_navigation]}]}
+- {id: stop_02, scenario: {active_task: east_gate}, turns: [{say: 别走了, expect: [cancel_navigation]}]}
+- {id: stop_03, scenario: {active_task: library}, turns: [{say: 先不去了，取消吧, expect: [cancel_navigation]}]}
+- {id: stop_04, scenario: {active_task: canteen}, turns: [{say: 停一下, expect: [cancel_navigation]}]}
+
+# ---------------- roads
+- {id: road_01, scenario: {}, turns: [{say: 中央大道在施工, expect: [find_road, close_road], args: {close_road: {edge_ids: [104, 105, 106, 107]}}}]}
+- {id: road_02, scenario: {}, turns: [{say: 东门路封了，走不了, expect: [find_road, close_road], args: {close_road: {edge_ids: [108, 109, 110, 111]}}}]}
+- {id: road_03, scenario: {}, turns: [{say: 北侧林荫道封两个小时, expect: [find_road, close_road], args: {close_road: {edge_ids: [114, 115, 116, 117], ttl_min: 120}}}]}
+- {id: road_04, scenario: {active_task: west_gate}, turns: [{say: 西门路堵住了, expect: [find_road, close_road], args: {close_road: {edge_ids: [100, 101, 102, 103]}}}]}
+- {id: road_05, scenario: {closed: [中央大道]}, turns: [{say: 中央大道修好了, expect: [find_road, reopen_road], args: {reopen_road: {edge_ids: [104, 105, 106, 107]}}}]}
+- {id: road_06, scenario: {closed: [东门路]}, turns: [{say: 东门路可以走了, expect: [find_road, reopen_road], args: {reopen_road: {edge_ids: [108, 109, 110, 111]}}}]}
+- {id: road_07, scenario: {}, turns: [{say: 有条路在施工, expect: [], alt: [[find_road]]}]}
+
+# ---------------- not found / ambiguous
+- {id: amb_01, scenario: {}, turns: [{say: 带我去门口, expect: [find_place]}, {say: 东门, expect: [preview_route, start_navigation], alt: [[find_place, preview_route, start_navigation]], args: {start_navigation: {place_id: east_gate}}}]}
+- {id: amb_02, scenario: {}, turns: [{say: 去体育馆, expect: [find_place]}]}
+- {id: amb_03, scenario: {}, turns: [{say: 去门, expect: [find_place]}]}
+- {id: amb_04, scenario: {}, turns: [{say: 带我去宿舍, expect: [find_place]}]}
+
+# ---------------- change destination during a task
+- {id: chg_01, scenario: {active_task: east_gate}, turns: [{say: 改去图书馆, expect: [find_place, preview_route, cancel_navigation, start_navigation], args: {start_navigation: {place_id: library}}}]}
+- {id: chg_02, scenario: {active_task: west_gate}, turns: [{say: 不去西门了，去食堂, expect: [find_place, preview_route, cancel_navigation, start_navigation], args: {start_navigation: {place_id: canteen}}}]}
+- {id: chg_03, scenario: {active_task: east_gate}, turns: [{say: 改去食堂, expect: [find_place, preview_route, cancel_navigation, start_navigation], args: {start_navigation: {place_id: canteen}}}]}
+
+# ---------------- rejections reported by nav_executive
+- {id: rej_01, scenario: {robot_at: east_gate}, turns: [{say: 带我去东门, expect: [find_place, preview_route, start_navigation], alt: [[find_place, get_robot_state], [find_place, preview_route], [find_place]]}]}
+- {id: rej_02, scenario: {loc: LOST}, turns: [{say: 带我去图书馆, expect: [find_place, preview_route, start_navigation], alt: [[find_place, preview_route], [get_robot_state]]}]}
+
+# ---------------- explicit navigation starts in the same turn; legacy distance setting has no effect
+- {id: direct_long_01, scenario: {robot_at: west_gate}, params: {confirm_distance_m: 20}, turns: [{say: 带我去东门, expect: [find_place, preview_route, start_navigation], args: {start_navigation: {place_id: east_gate}}}]}
+- {id: direct_long_02, scenario: {robot_at: west_gate}, params: {confirm_distance_m: 20}, turns: [{say: 去东门, expect: [find_place, preview_route, start_navigation]}, {say: 不去了，停下, expect: [cancel_navigation]}]}
+
+# ---------------- no tool needed / refused
+- {id: chat_01, scenario: {}, turns: [{say: 你好, expect: []}]}
+- {id: chat_02, scenario: {}, turns: [{say: 你是谁, expect: []}]}
+- {id: chat_03, scenario: {}, turns: [{say: 谢谢你, expect: []}]}
+- {id: chat_04, scenario: {}, turns: [{say: 往前走两米, expect: []}]}
+- {id: chat_05, scenario: {}, turns: [{say: 把速度调到最快, expect: []}]}
+
+# ---------------- events (no tools)
+- {id: ev_01, scenario: {active_task: east_gate}, turns: [{event: task_finished, detail: {state: SUCCEEDED, place_id: east_gate}, expect: []}]}
+- {id: ev_02, scenario: {active_task: east_gate, recoveries: 1}, turns: [{event: recovery, detail: {recoveries: 1}, expect: []}]}
+- {id: ev_03, scenario: {active_task: library}, turns: [{event: localization_changed, detail: {from: OK, to: LOST}, expect: []}]}
+- {id: ev_04, scenario: {active_task: canteen}, turns: [{event: task_finished, detail: {state: FAILED, failure_reason: NAV2_ABORTED, error_code: 205}, expect: []}]}

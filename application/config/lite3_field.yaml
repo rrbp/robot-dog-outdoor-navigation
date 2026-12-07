@@ -1,0 +1,31 @@
+# Real-robot grid navigation. Velocities are body-frame m/s and rad/s.
+# Unified CAD-aligned footprint lives in field_profile.py and nav2_params_lite3.yaml:
+#   [[0.25, 0.22], [0.25, -0.22], [-0.46, -0.22], [-0.46, 0.22]], padding: 0.04 m.
+# UDP 0x0140 / 0x0145 accept |vx| <= 1.0 and |vy| <= 0.5:
+# https://developer.deeprobotics.cn/docs/lite3/interfaces/control/state/
+
+# Master toggle for v3 smooth straight-line & responsive obstacle-avoidance profile.
+# Set to false to instantly revert Nav2 planner/smoother/costmap/MPPI params to v2 baseline.
+nav_smooth_v3: true
+
+max_vx: 1.0
+max_gear_vx: 1.5
+speed_gear: "medium"
+# Omni mode with lateral strafing (0.25 m/s) for tight-clearance escape (L2ab_strict_line).
+max_vy: 0.25
+max_wz: 0.80
+# MPPI forward sampling spread (m/s); checked at ordinary and optional fast caps.
+mppi_vx_std: 0.30
+
+# Opt-in remains empty until real mode switching, stopping and remote takeover
+# are verified on the inspected Deeprcs firmware. Candidate fast cap is 1.6 m/s.
+fast_firmware: ""
+fast_max_vx: 1.6
+
+# Real measured-motion checks are independent of forward-only command limits.
+measured_vx_limit: 1.5
+measured_vy_limit: 0.7
+measured_wz_limit: 0.95
+measured_wz_trip_margin: 0.25
+measured_wz_confirm_s: 0.120
+fast_measured_vx_limit: 1.9

@@ -1,0 +1,90 @@
+--- a/include/LIVMapper.h
++++ b/include/LIVMapper.h
+@@ -86,6 +86,9 @@
+   double last_timestamp_lidar = -1.0, last_timestamp_imu = -1.0, last_timestamp_img = -1.0;
+   double filter_size_surf_min = 0;
+   bool adaptive_enabled = false;
++  bool high_crop_enabled = false;
++  double high_crop_min_z = 10.0, high_crop_min_elevation_deg = 30.0;
++  double high_crop_tan_squared = 1.0 / 3.0;
+   double adaptive_target_points_per_second = 60000.0, adaptive_max_leaf = 0.5;
+   double adaptive_leaf = 0.0, adaptive_last_stamp = -1.0;
+   double filter_size_pcd = 0;
+--- a/src/LIVMapper.cpp
++++ b/src/LIVMapper.cpp
+@@ -106,6 +106,9 @@
+   try_declare.template operator()<double>("preprocess.blind", 0.01);
+   try_declare.template operator()<double>("preprocess.filter_size_surf", 0.5);
+   try_declare.template operator()<bool>("preprocess.adaptive_enabled", false);
++  try_declare.template operator()<bool>("preprocess.high_crop_enabled", false);
++  try_declare.template operator()<double>("preprocess.high_crop_min_z", 10.0);
++  try_declare.template operator()<double>("preprocess.high_crop_min_elevation_deg", 30.0);
+   try_declare.template operator()<double>("preprocess.adaptive_target_points_per_second", 60000.0);
+   try_declare.template operator()<double>("preprocess.adaptive_max_leaf", 0.5);
+   try_declare.template operator()<int>("preprocess.lidar_type", AVIA);
+@@ -170,6 +173,10 @@
+   this->node->get_parameter("preprocess.blind", p_pre->blind);
+   this->node->get_parameter("preprocess.filter_size_surf", filter_size_surf_min);
+   this->node->get_parameter("preprocess.adaptive_enabled", adaptive_enabled);
++  this->node->get_parameter("preprocess.high_crop_enabled", high_crop_enabled);
++  this->node->get_parameter("preprocess.high_crop_min_z", high_crop_min_z);
++  this->node->get_parameter("preprocess.high_crop_min_elevation_deg", high_crop_min_elevation_deg);
++  high_crop_tan_squared = std::pow(std::tan(high_crop_min_elevation_deg * M_PI / 180.0), 2);
+   this->node->get_parameter("preprocess.adaptive_target_points_per_second", adaptive_target_points_per_second);
+   this->node->get_parameter("preprocess.adaptive_max_leaf", adaptive_max_leaf);
+   adaptive_leaf = filter_size_surf_min;
+@@ -712,7 +719,31 @@
+     }
+     handleFirstFrame();
+ 
+-    processImu();
++    // ONLY_LIO: sync_packages has fixed the original scan end and IMU interval.
++    // Crop original LiDAR coordinates before deskew, preserving order and point times.
++    if (high_crop_enabled && slam_mode_ == ONLY_LIO)
++    {
++      auto &cloud = *LidarMeasures.pcl_proc_cur;
++      const size_t before = cloud.size();
++      const double crop_start = omp_get_wtime();
++      const auto kept_end = std::remove_if(cloud.begin(), cloud.end(), [this](const PointType &p)
++      {
++        const double x = p.x, y = p.y, z = p.z;
++        return z > high_crop_min_z && z * z > high_crop_tan_squared * (x * x + y * y);
++      });
++      cloud.erase(kept_end, cloud.end());
++      const size_t kept = cloud.size();
++      const double crop_ms = (omp_get_wtime() - crop_start) * 1000.0;
++      const double imu_start = omp_get_wtime();
++      processImu();
++      const double imu_ms = (omp_get_wtime() - imu_start) * 1000.0;
++      printf("[LIO_CROP] stamp=%.9f before=%zu kept=%zu removed=%zu crop_ms=%.6f imu_ms=%.6f\n",
++             LidarMeasures.lidar_frame_end_time, before, kept, before - kept, crop_ms, imu_ms);
++    }
++    else
++    {
++      processImu();
++    }
+ 
+     // if (!p_imu->imu_time_init) continue;
+ 
+--- a/config/jt128_lio.yaml
++++ b/config/jt128_lio.yaml
+@@ -20,6 +20,10 @@
+       scan_line: 128
+       scan_rate: 10
+       point_filter_num: 4
++      # Raw-LiDAR z AND elevation; crop after scan synchronization, before deskew.
++      high_crop_enabled: true
++      high_crop_min_z: 8.0
++      high_crop_min_elevation_deg: 30.0
+       filter_size_surf: 0.1
+       adaptive_enabled: true
+       adaptive_target_points_per_second: 60000.0
+@@ -36,7 +40,7 @@
+     vio:
+       exposure_estimate_en: false
+     lio:
+-      max_iterations: 5
++      max_iterations: 3
+       dept_err: 0.02
+       beam_err: 0.05
+       min_eigen_value: 0.0025

@@ -1,0 +1,17 @@
+[Unit]
+Description=dog_nav local LLM (vLLM container dognav-vllm, 127.0.0.1:8000)
+# Independent of navigation: nothing requires this unit, so the LLM failing never stops Nav2.
+
+[Service]
+EnvironmentFile=%h/.config/dognav/dognav.env
+Environment=FOREGROUND=1
+ExecStart=/bin/bash ${DOGNAV_WS}/scripts/serve_vllm.sh ${DOGNAV_MODEL}
+ExecStop=/usr/bin/docker stop -t 20 dognav-vllm
+StandardOutput=append:%h/.local/state/dognav/llm.log
+StandardError=inherit
+Restart=on-failure
+RestartSec=15
+TimeoutStopSec=40
+
+[Install]
+WantedBy=default.target

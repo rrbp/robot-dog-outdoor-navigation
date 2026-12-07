@@ -1,0 +1,18 @@
+{
+  "voice_pid": 7958,
+  "voice_cmdline": [
+    "/home/zhaolab/outdoor_navigation/.venv_voice/bin/python",
+    "-u",
+    "tests/voice_web/server.py"
+  ],
+  "health": {
+    "status": "ok",
+    "busy": false
+  },
+  "qwen_id": "e93264e05ca063b113709c0d5f24ff4ec4b1083bbdc872d03347a81a27e0f086",
+  "qwen_started": "2026-11-15T03:34:51.778509383Z",
+  "qwen_running": true,
+  "voice_stopped": true,
+  "memory_after_stop": "               total        used        free      shared  buff/cache   available\nMem:            59Gi        41Gi       5.3Gi        57Mi       8.8Gi        18Gi\nSwap:          2.0Gi        85Mi       1.9Gi\n",
+  "utc": "2026-11-15T04:47:00Z"
+}

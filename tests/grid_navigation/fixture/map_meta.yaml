@@ -1,0 +1,6 @@
+annotations: annotations.yaml
+frame: map
+frame_id: map
+map_version: synthetic-grid-test
+nav_grid: grid.yaml
+units: m

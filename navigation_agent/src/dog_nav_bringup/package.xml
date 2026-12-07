@@ -1,0 +1,28 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>dog_nav_bringup</name>
+  <version>0.1.0</version>
+  <description>Nav2 configuration, route behaviour tree and launch files for the robot-dog navigation agent</description>
+  <maintainer email="zhaolab@example.com">zhaolab</maintainer>
+  <license>Proprietary</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+  <exec_depend>navigation2</exec_depend>
+  <exec_depend>nav2_common</exec_depend>
+  <exec_depend>rtabmap_util</exec_depend>
+  <exec_depend>nav2_route</exec_depend>
+  <exec_depend>dog_nav_map</exec_depend>
+  <exec_depend>dog_nav_base</exec_depend>
+  <exec_depend>dog_nav_nodes</exec_depend>
+  <exec_depend>python3-yaml</exec_depend>
+  <exec_depend>nav2_minimal_tb4_sim</exec_depend>
+  <exec_depend>robot_state_publisher</exec_depend>
+  <exec_depend>tf2_ros</exec_depend>
+  <exec_depend>xacro</exec_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+  <exec_depend>outdoor_nav2_field_plugins</exec_depend>
+<exec_depend>nav2_smac_planner</exec_depend>
+</package>

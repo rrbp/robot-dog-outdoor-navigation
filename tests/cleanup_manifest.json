@@ -1,0 +1,1527 @@
+{
+  "status": "completed",
+  "scope": {
+    "server": "/home/zhaolab/outdoor_navigation",
+    "windows": "E:\\github_repo\\RobotDog_3D_reconstruction\\assets\\cache\\outdoor_navigation"
+  },
+  "protected": [
+    "original /home/zhaolab/Data/benchmark_data",
+    "active third_party/upstream Git repositories and patches",
+    "downloads/.downloads/models/environments/build/install",
+    "maps/rtab_full192_frozen_v3",
+    "tests/recording_metadata",
+    "tests/output/calibration_candidates",
+    "tests/output/camera_extrinsic_initial_stationary",
+    "tests/output/camera_extrinsic_final_stationary",
+    "tests/output/camera_extrinsic_joint_audit",
+    "tests/output/camera_extrinsic_dynamic_audit",
+    "tests/output/outdoor_walk01_full_v2",
+    "tests/output/lio_full192s_reliable",
+    "tests/output/rtab_full192_stack_v3",
+    "tests/output/rtab_relocalization_tail_stack_ack_v3",
+    "tests/output/localization_state_controlled",
+    "tests/output/elevation_mem"
+  ],
+  "server": [
+    {
+      "path": "tests/output/decoder_correction_verification",
+      "bytes": 15695256,
+      "files": 7,
+      "reason": "superseded_run_or_install_probe"
+    },
+    {
+      "path": "tests/output/elevation_sample_v2.json",
+      "bytes": 458,
+      "files": 1,
+      "reason": "superseded_run_or_install_probe"
+    },
+    {
+      "path": "tests/output/elevation_startup",
+      "bytes": 1438,
+      "files": 2,
+      "reason": "superseded_run_or_install_probe"
+    },
+    {
+      "path": "tests/output/gpu_runtime",
+      "bytes": 308084,
+      "files": 2,
+      "reason": "superseded_run_or_install_probe"
+    },
+    {
+      "path": "tests/output/lio_first30s",
+      "bytes": 342037,
+      "files": 9,
+      "reason": "superseded_run_or_install_probe"
+    },
+    {
+      "path": "tests/output/lio_first30s_half_rate",
+      "bytes": 391919,
+      "files": 9,
+      "reason": "superseded_run_or_install_probe"
+    },
+    {
+      "path": "tests/output/lio_first30s_reliable",
+      "bytes": 491932,
+      "files": 10,
+      "reason": "superseded_run_or_install_probe"
+    },
+    {
+      "path": "tests/output/outdoor_walk01_first30s",
+      "bytes": 2863061099,
+      "files": 309,
+      "reason": "superseded_run_or_install_probe"
+    },
+    {
+      "path": "tests/output/outdoor_walk01_full",
+      "bytes": 5733037786,
+      "files": 1916,
+      "reason": "superseded_run_or_install_probe"
+    },
+    {
+      "path": "tests/output/rtab_core30_v1",
+      "bytes": 566042,
+      "files": 12,
+      "reason": "superseded_run_or_install_probe"
+    },
+    {
+      "path": "tests/output/rtab_core30_v2",
+      "bytes": 674882,
+      "files": 16,
+      "reason": "superseded_run_or_install_probe"
+    },
+    {
+      "path": "tests/output/rtab_full192_stack_v1",
+      "bytes": 4804,
+      "files": 12,
+      "reason": "superseded_run_or_install_probe"
+    },
+    {
+      "path": "tests/output/rtab_full192_stack_v2",
+      "bytes": 7031609,
+      "files": 23,
+      "reason": "superseded_run_or_install_probe"
+    },
+    {
+      "path": "tests/output/rtab_relocalization_tail_v2",
+      "bytes": 409996,
+      "files": 17,
+      "reason": "superseded_run_or_install_probe"
+    },
+    {
+      "path": "tests/output/rtab_relocalization_tail_v3",
+      "bytes": 327139,
+      "files": 18,
+      "reason": "superseded_run_or_install_probe"
+    },
+    {
+      "path": "tests/output/rtab_stack30_timefix_v1",
+      "bytes": 777620,
+      "files": 15,
+      "reason": "superseded_run_or_install_probe"
+    },
+    {
+      "path": "tests/output/rtab_stack30_timefix_v2",
+      "bytes": 782242,
+      "files": 16,
+      "reason": "superseded_run_or_install_probe"
+    },
+    {
+      "path": "tests/output/rtab_stack30_timefix_v3",
+      "bytes": 910674,
+      "files": 16,
+      "reason": "superseded_run_or_install_probe"
+    },
+    {
+      "path": "tests/output/rtab_stack30_timefix_v4",
+      "bytes": 898623,
+      "files": 16,
+      "reason": "superseded_run_or_install_probe"
+    },
+    {
+      "path": "maps/rtab_core30_frozen_v2",
+      "bytes": 53355850,
+      "files": 12,
+      "reason": "superseded_map_or_rebuildable_session_copy"
+    },
+    {
+      "path": "maps/rtab_core30_v1",
+      "bytes": 69682234,
+      "files": 3,
+      "reason": "superseded_map_or_rebuildable_session_copy"
+    },
+    {
+      "path": "maps/rtab_core30_v2",
+      "bytes": 100369820,
+      "files": 4,
+      "reason": "superseded_map_or_rebuildable_session_copy"
+    },
+    {
+      "path": "maps/rtab_full192_frozen_v2",
+      "bytes": 515461066,
+      "files": 191,
+      "reason": "superseded_map_or_rebuildable_session_copy"
+    },
+    {
+      "path": "maps/rtab_full192_working_v1",
+      "bytes": 1082,
+      "files": 1,
+      "reason": "superseded_map_or_rebuildable_session_copy"
+    },
+    {
+      "path": "maps/rtab_full192_working_v2",
+      "bytes": 742941313,
+      "files": 178,
+      "reason": "superseded_map_or_rebuildable_session_copy"
+    },
+    {
+      "path": "maps/rtab_full192_working_v3",
+      "bytes": 754245613,
+      "files": 180,
+      "reason": "superseded_map_or_rebuildable_session_copy"
+    },
+    {
+      "path": "maps/rtab_relocalization_tail_stack_ack_v3",
+      "bytes": 658031674,
+      "files": 3,
+      "reason": "superseded_map_or_rebuildable_session_copy"
+    },
+    {
+      "path": "maps/rtab_relocalization_tail_v2",
+      "bytes": 647799866,
+      "files": 3,
+      "reason": "superseded_map_or_rebuildable_session_copy"
+    },
+    {
+      "path": "maps/rtab_relocalization_tail_v3",
+      "bytes": 658031674,
+      "files": 3,
+      "reason": "superseded_map_or_rebuildable_session_copy"
+    },
+    {
+      "path": "maps/rtab_stack30_timefix_v1",
+      "bytes": 113021692,
+      "files": 27,
+      "reason": "superseded_map_or_rebuildable_session_copy"
+    },
+    {
+      "path": "maps/rtab_stack30_timefix_v2",
+      "bytes": 113055573,
+      "files": 27,
+      "reason": "superseded_map_or_rebuildable_session_copy"
+    },
+    {
+      "path": "maps/rtab_stack30_timefix_v3",
+      "bytes": 116921076,
+      "files": 27,
+      "reason": "superseded_map_or_rebuildable_session_copy"
+    },
+    {
+      "path": "maps/rtab_stack30_timefix_v4",
+      "bytes": 113155195,
+      "files": 27,
+      "reason": "superseded_map_or_rebuildable_session_copy"
+    },
+    {
+      "path": "logs/application_build.log",
+      "bytes": 109,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/application_build_check.log",
+      "bytes": 232,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/application_build_inspect.log",
+      "bytes": 2510,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/application_colcon_identification.log",
+      "bytes": 2124,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/application_interfaces.log",
+      "bytes": 9095,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/application_launch_arguments.log",
+      "bytes": 1217,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/apt_build_install.log",
+      "bytes": 5922,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/apt_install.log",
+      "bytes": 282483,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/apt_resume.log",
+      "bytes": 67188,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/bag_readback_full_v2.log",
+      "bytes": 4101,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/calibration_candidate_export.log",
+      "bytes": 2812,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/calibration_dynamic_audit.log",
+      "bytes": 5399,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/calibration_forward_profile.log",
+      "bytes": 556,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/calibration_timing_audit.log",
+      "bytes": 19644,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/convert_first30s.log",
+      "bytes": 951,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/convert_first30s_v2.log",
+      "bytes": 913,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/convert_full_v2.log",
+      "bytes": 1021,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/decode_first30s.log",
+      "bytes": 928,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/decode_full.log",
+      "bytes": 928,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/decode_full_v2.log",
+      "bytes": 1025,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/decoder_correction_audit_build.log",
+      "bytes": 199,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/decoder_correction_verification.log",
+      "bytes": 999,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/elevation_build.log",
+      "bytes": 246,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/elevation_delivery_audit.log",
+      "bytes": 6501,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/elevation_final_handoff.log",
+      "bytes": 2883,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/elevation_git_finalize.log",
+      "bytes": 1156,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/elevation_mem_build.log",
+      "bytes": 117,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/elevation_mem_smoke.log",
+      "bytes": 890,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/elevation_observer_v2.log",
+      "bytes": 759,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/elevation_python_stack_v2.log",
+      "bytes": 1443,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/elevation_startup_smoke.log",
+      "bytes": 759,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/elevation_threads_timefix_v2.log",
+      "bytes": 16929,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/extrinsic_final_stationary.log",
+      "bytes": 2338,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/extrinsic_initial_stationary.log",
+      "bytes": 2325,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/extrinsic_other_views.log",
+      "bytes": 1307,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/git_finalize.json",
+      "bytes": 39157,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/git_finalize_root_diff.txt",
+      "bytes": 6498,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/git_finalize_sdk.json",
+      "bytes": 966,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/git_finalize_sync.json",
+      "bytes": 33677,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/gpu_dependency_check.log",
+      "bytes": 328,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/gpu_install.log",
+      "bytes": 13798,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/gpu_runtime_smoke.log",
+      "bytes": 1076,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/gpu_setuptools_fix.log",
+      "bytes": 408,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/hesai_build.log",
+      "bytes": 2131,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/hesai_build_final.log",
+      "bytes": 326,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/hesai_build_v2.log",
+      "bytes": 326,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/hesai_cmake.log",
+      "bytes": 1443,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/hesai_cmake_before_dependencies.log",
+      "bytes": 39,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/hesai_finalize.bundle",
+      "bytes": 3285,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/legacy_lio_notes.md",
+      "bytes": 5072,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/lio_build.log",
+      "bytes": 686,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/lio_first30s_half_rate_run.log",
+      "bytes": 0,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/lio_first30s_reliable_run.log",
+      "bytes": 0,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/lio_first30s_run.log",
+      "bytes": 0,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/lio_full192s_reliable_run.log",
+      "bytes": 0,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/lio_opencv_audit.log",
+      "bytes": 7340,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/map_integration/core30_global_native.log",
+      "bytes": 5209,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/map_integration/core30_services.txt",
+      "bytes": 3372,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/map_integration/core30_v1_runner.log",
+      "bytes": 0,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/map_integration/core30_v2_runner.log",
+      "bytes": 64,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/map_integration/full192_stack_v1_runner.log",
+      "bytes": 0,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/map_integration/full192_stack_v2_export_runner.log",
+      "bytes": 0,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/map_integration/full192_stack_v2_runner.log",
+      "bytes": 64,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/map_integration/full192_stack_v3_export_runner.log",
+      "bytes": 0,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/map_integration/full192_stack_v3_runner.log",
+      "bytes": 64,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/map_integration/relocalization_tail_stack_ack_v3_runner.log",
+      "bytes": 64,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/map_integration/relocalization_tail_v2_runner.log",
+      "bytes": 64,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/map_integration/relocalization_tail_v3_runner.log",
+      "bytes": 64,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/map_integration/stack30_timefix_v1_runner.log",
+      "bytes": 64,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/map_integration/stack30_timefix_v2_runner.log",
+      "bytes": 64,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/map_integration/stack30_timefix_v3_runner.log",
+      "bytes": 64,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/map_integration/stack30_timefix_v4_runner.log",
+      "bytes": 64,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/map_integration/state_controlled.log",
+      "bytes": 672,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/outdoor_navigation_finalize.bundle",
+      "bytes": 801740,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/python_gpu_freeze.txt",
+      "bytes": 3748,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/reboot_audit_20261104.log",
+      "bytes": 86474,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "tests/application_build_check.sh",
+      "bytes": 919,
+      "files": 1,
+      "reason": "resolved_one_off_install_or_debug_code"
+    },
+    {
+      "path": "tests/application_build_inspect.sh",
+      "bytes": 267,
+      "files": 1,
+      "reason": "resolved_one_off_install_or_debug_code"
+    },
+    {
+      "path": "tests/application_inspect.sh",
+      "bytes": 411,
+      "files": 1,
+      "reason": "resolved_one_off_install_or_debug_code"
+    },
+    {
+      "path": "tests/gpu_runtime_smoke.py",
+      "bytes": 2414,
+      "files": 1,
+      "reason": "resolved_one_off_install_or_debug_code"
+    },
+    {
+      "path": "tests/elevation_startup_smoke.py",
+      "bytes": 1705,
+      "files": 1,
+      "reason": "resolved_one_off_install_or_debug_code"
+    },
+    {
+      "path": "tests/observe_terrain.py",
+      "bytes": 1691,
+      "files": 1,
+      "reason": "resolved_one_off_install_or_debug_code"
+    },
+    {
+      "path": "log",
+      "bytes": 1233157,
+      "files": 96,
+      "reason": "obsolete_colcon_logs"
+    },
+    {
+      "path": "FAST-LIVO2",
+      "bytes": 140453909,
+      "files": 103,
+      "reason": "unused_clean_ROS1_reference_0d2c034"
+    },
+    {
+      "path": "tests/__pycache__",
+      "bytes": 28686,
+      "files": 2,
+      "reason": "generated_bytecode"
+    }
+  ],
+  "windows": [
+    {
+      "path": "tests/output/lio_first30s",
+      "bytes": 342037,
+      "files": 9,
+      "reason": "superseded_run_or_extracted_interface_probe"
+    },
+    {
+      "path": "tests/output/lio_first30s_half_rate",
+      "bytes": 391919,
+      "files": 9,
+      "reason": "superseded_run_or_extracted_interface_probe"
+    },
+    {
+      "path": "tests/output/lio_first30s_reliable",
+      "bytes": 491932,
+      "files": 10,
+      "reason": "superseded_run_or_extracted_interface_probe"
+    },
+    {
+      "path": "tests/output/rtab_core30_v1",
+      "bytes": 21131,
+      "files": 2,
+      "reason": "superseded_run_or_extracted_interface_probe"
+    },
+    {
+      "path": "tests/output/rtab_core30_v2",
+      "bytes": 137891,
+      "files": 4,
+      "reason": "superseded_run_or_extracted_interface_probe"
+    },
+    {
+      "path": "tests/output/rtab_full192_stack_v2",
+      "bytes": 2037459,
+      "files": 6,
+      "reason": "superseded_run_or_extracted_interface_probe"
+    },
+    {
+      "path": "tests/output/rtab_relocalization_tail_v2",
+      "bytes": 85748,
+      "files": 6,
+      "reason": "superseded_run_or_extracted_interface_probe"
+    },
+    {
+      "path": "tests/output/rtab_relocalization_tail_v3",
+      "bytes": 2598,
+      "files": 2,
+      "reason": "superseded_run_or_extracted_interface_probe"
+    },
+    {
+      "path": "tests/output/rtab_stack30_timefix_v2",
+      "bytes": 3454,
+      "files": 1,
+      "reason": "superseded_run_or_extracted_interface_probe"
+    },
+    {
+      "path": "tests/output/rtab_stack30_timefix_v4",
+      "bytes": 49299,
+      "files": 2,
+      "reason": "superseded_run_or_extracted_interface_probe"
+    },
+    {
+      "path": "tests/output/rtabmap_interfaces",
+      "bytes": 1812983,
+      "files": 166,
+      "reason": "superseded_run_or_extracted_interface_probe"
+    },
+    {
+      "path": "maps/rtab_full192_frozen_v2",
+      "bytes": 9410,
+      "files": 3,
+      "reason": "superseded_map"
+    },
+    {
+      "path": "logs/application_build.log",
+      "bytes": 109,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/application_build_check.log",
+      "bytes": 232,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/application_build_inspect.log",
+      "bytes": 2510,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/application_colcon_identification.log",
+      "bytes": 2124,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/application_interfaces.log",
+      "bytes": 9095,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/application_launch_arguments.log",
+      "bytes": 1217,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/apt_build_install.log",
+      "bytes": 5922,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/apt_build_plan.log",
+      "bytes": 3960,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/apt_build_transfer.log",
+      "bytes": 233,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/apt_download.log",
+      "bytes": 9848,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/apt_download_official.log",
+      "bytes": 500,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/apt_install_interrupted.log",
+      "bytes": 282483,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/apt_install_status.log",
+      "bytes": 1363,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/apt_resolve.log",
+      "bytes": 748,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/apt_resume.log",
+      "bytes": 67188,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/apt_resume_status.log",
+      "bytes": 228,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/apt_upload.log",
+      "bytes": 252,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/bag_readback_full_v2.log",
+      "bytes": 4101,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/calibration_cross_view_residuals.json",
+      "bytes": 7245,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/calibration_dynamic_audit.log",
+      "bytes": 5399,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/calibration_forward_profile.log",
+      "bytes": 556,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/calibration_timing_audit.log",
+      "bytes": 19644,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/cffi_download.log",
+      "bytes": 875,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/convert_full_v2.log",
+      "bytes": 1021,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/decode_first30s.log",
+      "bytes": 928,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/decode_full_v2.log",
+      "bytes": 1025,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/decoder_correction_verification.log",
+      "bytes": 999,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/elevation_build.log",
+      "bytes": 246,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/elevation_build_status.log",
+      "bytes": 218,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/elevation_delivery_audit.log",
+      "bytes": 6501,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/elevation_executable.log",
+      "bytes": 50,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/elevation_final_handoff.log",
+      "bytes": 2883,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/elevation_git_finalize.log",
+      "bytes": 1156,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/elevation_mem_build.log",
+      "bytes": 117,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/elevation_mem_smoke.log",
+      "bytes": 890,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/elevation_mem_status.log",
+      "bytes": 214,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/elevation_observer_status.log",
+      "bytes": 222,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/elevation_observer_v2.log",
+      "bytes": 759,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/elevation_python_stack_v2.log",
+      "bytes": 1443,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/elevation_startup_smoke.log",
+      "bytes": 759,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/elevation_startup_status.log",
+      "bytes": 226,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/elevation_threads_timefix_v2.log",
+      "bytes": 16929,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/elevation_upload.log",
+      "bytes": 195,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/extrinsic_estimate_final_stationary.json",
+      "bytes": 17616,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/extrinsic_estimate_initial_stationary.json",
+      "bytes": 17577,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/extrinsic_initial_stationary.log",
+      "bytes": 2325,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/extrinsic_other_view_evaluation.json",
+      "bytes": 13148,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/full_stack_elevation_tail.log",
+      "bytes": 5362,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/git_finalize.json",
+      "bytes": 39157,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/git_finalize.py",
+      "bytes": 16243,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/git_finalize_extra.json",
+      "bytes": 7524,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/git_finalize_index_audit.json",
+      "bytes": 20108,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/git_finalize_inspect.json",
+      "bytes": 32896,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/git_finalize_root_diff.txt",
+      "bytes": 6498,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/git_finalize_sdk.json",
+      "bytes": 966,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/git_finalize_sync.json",
+      "bytes": 33677,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/gpu_dependency_check.log",
+      "bytes": 328,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/gpu_dependency_status.log",
+      "bytes": 223,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/gpu_install.log",
+      "bytes": 13798,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/gpu_runtime_smoke.log",
+      "bytes": 1076,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/gpu_runtime_status.log",
+      "bytes": 214,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/gpu_setuptools_fix.log",
+      "bytes": 408,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/gpu_upload.log",
+      "bytes": 4136,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/hesai_build.log",
+      "bytes": 2131,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/hesai_build_final.log",
+      "bytes": 326,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/hesai_cmake.log",
+      "bytes": 1443,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/hesai_finalize.bundle",
+      "bytes": 3285,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/legacy_lio_notes.md",
+      "bytes": 5072,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/lio_build.log",
+      "bytes": 686,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/lio_build_status.log",
+      "bytes": 212,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/lio_first30s_half_rate_run.log",
+      "bytes": 0,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/lio_first30s_reliable_run.log",
+      "bytes": 0,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/lio_first30s_run.log",
+      "bytes": 0,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/lio_full192s_reliable_run.log",
+      "bytes": 0,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/lio_opencv_audit.log",
+      "bytes": 7340,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/map_integration/command.sh",
+      "bytes": 735,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/map_integration/core30_global_native.log",
+      "bytes": 5209,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/map_integration/core30_services.txt",
+      "bytes": 3372,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/map_integration/remote_io.py",
+      "bytes": 1012,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/map_integration/state_controlled.log",
+      "bytes": 672,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/model_download_helper_install.log",
+      "bytes": 5084,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/outdoor_navigation_finalize.bundle",
+      "bytes": 801740,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/python_download.log",
+      "bytes": 31459,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/python_download_final.log",
+      "bytes": 20646,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/python_download_headers.log",
+      "bytes": 20655,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/reboot_audit_20261104.log",
+      "bytes": 86474,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/rtab_grid_capabilities.log",
+      "bytes": 4452,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/segformer_download.log",
+      "bytes": 2791,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/segformer_download_complete.log",
+      "bytes": 148,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/segformer_download_mirror.log",
+      "bytes": 6616,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/segformer_xet_download.log",
+      "bytes": 71,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/server_patches_lio_notes.md",
+      "bytes": 5072,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "logs/setuptools_download.log",
+      "bytes": 402,
+      "files": 1,
+      "reason": "obsolete_process_log_or_transfer_artifact"
+    },
+    {
+      "path": "tests/application_build_check.sh",
+      "bytes": 919,
+      "files": 1,
+      "reason": "resolved_one_off_install_or_debug_code"
+    },
+    {
+      "path": "tests/application_build_inspect.sh",
+      "bytes": 267,
+      "files": 1,
+      "reason": "resolved_one_off_install_or_debug_code"
+    },
+    {
+      "path": "tests/application_inspect.sh",
+      "bytes": 411,
+      "files": 1,
+      "reason": "resolved_one_off_install_or_debug_code"
+    },
+    {
+      "path": "tests/gpu_runtime_smoke.py",
+      "bytes": 2414,
+      "files": 1,
+      "reason": "resolved_one_off_install_or_debug_code"
+    },
+    {
+      "path": "tests/elevation_startup_smoke.py",
+      "bytes": 1705,
+      "files": 1,
+      "reason": "resolved_one_off_install_or_debug_code"
+    },
+    {
+      "path": "tests/observe_terrain.py",
+      "bytes": 1691,
+      "files": 1,
+      "reason": "resolved_one_off_install_or_debug_code"
+    },
+    {
+      "path": "integration",
+      "bytes": 18009,
+      "files": 7,
+      "reason": "superseded_deployment_copy"
+    },
+    {
+      "path": "replay_module.tar.gz",
+      "bytes": 993970,
+      "files": 1,
+      "reason": "superseded_deployment_copy"
+    },
+    {
+      "path": "tools/deploy_application.py",
+      "bytes": 1072,
+      "files": 1,
+      "reason": "obsolete_one_off_deploy_install_upload_code"
+    },
+    {
+      "path": "tools/inspect_network.sh",
+      "bytes": 261,
+      "files": 1,
+      "reason": "obsolete_one_off_deploy_install_upload_code"
+    },
+    {
+      "path": "tools/install_apt.py",
+      "bytes": 1411,
+      "files": 1,
+      "reason": "obsolete_one_off_deploy_install_upload_code"
+    },
+    {
+      "path": "tools/install_build_dependencies.py",
+      "bytes": 1700,
+      "files": 1,
+      "reason": "obsolete_one_off_deploy_install_upload_code"
+    },
+    {
+      "path": "tools/provision.py",
+      "bytes": 1936,
+      "files": 1,
+      "reason": "obsolete_one_off_deploy_install_upload_code"
+    },
+    {
+      "path": "tools/remote.py",
+      "bytes": 764,
+      "files": 1,
+      "reason": "obsolete_one_off_deploy_install_upload_code"
+    },
+    {
+      "path": "tools/resume_apt.py",
+      "bytes": 1078,
+      "files": 1,
+      "reason": "obsolete_one_off_deploy_install_upload_code"
+    },
+    {
+      "path": "tools/upload_apt.py",
+      "bytes": 1380,
+      "files": 1,
+      "reason": "obsolete_one_off_deploy_install_upload_code"
+    },
+    {
+      "path": "tools/upload_elevation.py",
+      "bytes": 1291,
+      "files": 1,
+      "reason": "obsolete_one_off_deploy_install_upload_code"
+    },
+    {
+      "path": "tools/upload_gpu.py",
+      "bytes": 2514,
+      "files": 1,
+      "reason": "obsolete_one_off_deploy_install_upload_code"
+    }
+  ],
+  "totals": {
+    "server": {
+      "targets": 118,
+      "bytes": 13424976947,
+      "files": 3395
+    },
+    "windows": {
+      "targets": 123,
+      "bytes": 8131652,
+      "files": 337
+    }
+  },
+  "baseline_commit": "386050892792b05b4031a4d8feca473629b4eab3",
+  "code_updates": {
+    "tests/estimate_camera_extrinsic.py": {
+      "previous_sha256": "abdeb08c3870f3994585869a5016b4b826a8bfbbc1cb7b643e6e6f74597dd22c",
+      "current_sha256": "618986305ea78384e109d618046c652f2433c4038837eaaa0103d5dd0314dd31"
+    },
+    "tests/evaluate_camera_extrinsic.py": {
+      "previous_sha256": "d6e199586cf70cb73abe181a9f5a3edf88d4d0b64ff0193566bb02c290cb3405",
+      "current_sha256": "66f5b09f75041e40ee24349550d810c89adc3dd5a957b8b559054f20b599d86b"
+    },
+    "tests/convert_recording.py": {
+      "previous_sha256": "a2dfc8683fe51ef1f8f95e85e94d3190ad38a4981a32b7d25c087ef3a3beb8ab",
+      "current_sha256": "9b6a97edc812ff14a1c7e86e79879691b956baa74ac5a83d02647c2797cd3fd1"
+    }
+  },
+  "canonical_records_mirrored_from_server": [
+    "tests/output/calibration_candidates",
+    "tests/output/camera_extrinsic_initial_stationary",
+    "tests/output/camera_extrinsic_final_stationary"
+  ],
+  "completed_utc": "2026-11-04T06:57:10.395043+00:00",
+  "completion": {
+    "server": {
+      "targets": 118,
+      "bytes": 13424976947,
+      "files": 3395,
+      "remaining_approved_targets": 0
+    },
+    "windows": {
+      "targets": 123,
+      "bytes": 8131652,
+      "files": 337,
+      "remaining_approved_targets": 0
+    },
+    "total_removed_bytes": 13433108599,
+    "no_tests_or_runtime_commands": true
+  },
+  "retained_after_inventory": [
+    "New map visualization files and logs/map_viewer.log,pid are outside this immutable deletion allowlist."
+  ]
+}

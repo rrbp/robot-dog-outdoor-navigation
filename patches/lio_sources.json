@@ -1,0 +1,306 @@
+[
+  {
+    "name": "fast_livo",
+    "upstream_url": "https://github.com/xiayip/FAST-LIVO2",
+    "upstream_branch": "ros2",
+    "upstream_commit": "5a15374bf063956f5041b5788253234c63823e8e",
+    "archive": "assets\\cache\\outdoor_navigation\\upstream\\fast_livo_source.zip",
+    "archive_sha256": "32d9a0a2d3e681437a2f4355ff66f5080c12cb25322d07d30a0458d44b50c3f8",
+    "import_tag": "upstream-5a15374",
+    "import_commit": "e56788715ee411af30f16c253d2a8d64f2f2beed",
+    "patched_commit": "12a442b9af97373ab33ae885b8ab60af780e42a9",
+    "local_source": "assets\\cache\\outdoor_navigation\\upstream\\fast_livo_ros2_archive\\FAST-LIVO2-ros2",
+    "server_source": "/home/zhaolab/outdoor_navigation/third_party/fast_livo",
+    "patch": "fast_livo.patch",
+    "server_patched_commit": "12a442b9af97373ab33ae885b8ab60af780e42a9",
+    "working_tree_experiment": {
+      "feature": "Source-time adaptive spatial sampling; JT128 project startup default enabled by user 2026-11-09",
+      "parameters": {
+        "preprocess.adaptive_enabled": true,
+        "preprocess.adaptive_target_points_per_second": 60000.0,
+        "preprocess.adaptive_max_leaf": 0.5,
+        "preprocess.point_filter_num": 4,
+        "local_map.lru_enabled": true,
+        "local_map.lru_capacity": 60000
+      },
+      "patch_sha256": "9de575c9ab371f84defd2157f4b3dee392188de0befecbdf2fea9443ae9dd401",
+      "changed_source_sha256": {
+        "src/LIVMapper.cpp": "b737c1f7cacd8465286130971ed389b37df25529ed17890b8bfa1aee722e6f40",
+        "include/LIVMapper.h": "be8b9653e8478ea6d05d732c063a528b64315d8e028526ecb6525d28bd105e2a",
+        "config/jt128_lio.yaml": "390962e4c75a5685ca8e02b26c6384fc313d633bc47d548e10f6d58f02f0275f",
+        "include/voxel_map.h": "203bd99cd107c5e7542c7c026ef3a1fd4690a7f6c2d62b2cbabd833d8fd0450e",
+        "src/voxel_map.cpp": "e10b2e3869085e1552913367d9d3b3667f224260215107b20685b0de97c6a552",
+        "include/IMU_Processing.h": "86bc55af6d67b6ea3b54cebfcbb1f6687de7a9b5e6f7a4f464b228c6f294c6c4",
+        "src/IMU_Processing.cpp": "378fc70c331ac4f7b830016fc6110ac5d1fa60b2e1243a288727cd28f88a15f7",
+        "src/preprocess.cpp": "8b33ad5fd7ef7698f2e6fe9655aa30054caeb511504eedaa6dc8dfef29d44892"
+      },
+      "report": "tests/output/adaptive_lio/REPORT.md",
+      "result": "Prior authorized dual300s1x trial achieved61219 candidates/source-s and2970 supported poses. User enabled the JT128 YAML default on2026-11-09; no new replay, runtime or precision acceptance. Sliding tails/vertical consistency remain open.",
+      "index_sampling_change": {
+        "date": "2026-11-09",
+        "previous_stride": 2,
+        "requested_stride": 4,
+        "deployment": "Local and board config updated to stride4; verified by run fingerprint70fb8e76c0aa8032c1a77ef50f8d139a55443338126b8b26494fcfac75388a86.",
+        "execution": "One user-authorized480s1x LIO-only/CPU0-3/OMP4/IMU400 run with adaptiveON and experimentalLRU60000; no compilation or second replay. All owned processes exited; formalLRUdefaultfalse unchanged.",
+        "storage_effect": "Raw recordings, input bags and existing databases unchanged. Future dense LIO outputs and RTAB LiDAR scans become sparser; last-retained-point source scan end may change slightly.",
+        "report": "tests/output/map_policy/480s_stride4/REPORT.md",
+        "result": {
+          "native_and_odom_count": 4773,
+          "source_scan_first_last": [
+            22,
+            4794
+          ],
+          "internal_missing": 0,
+          "imu_jump": 0,
+          "handleLIO_p50_p95_max_ms": [
+            53.331,
+            67.14959999999998,
+            106.763
+          ],
+          "peak_rss_MiB": 1435.76171875,
+          "vs_B_raw_xy_p50_max_m": [
+            0.24398246012596086,
+            0.4228635691217955
+          ],
+          "vs_B_raw_absolute_z_max_m": 1.2346714508055556,
+          "acceptance": "Single-run throughput/consistency evidence, not truth accuracy or hard100ms; best-effort cloud probe incomplete."
+        },
+        "full_mapping_retry": {
+          "status": "Historical2Hz completed trial; generated map/DB/log/plot artifacts deleted by explicit user request2026-11-09.",
+          "source_scan_range": [
+            22,
+            4794
+          ],
+          "native_odom_count": 4773,
+          "imu_jump": 0,
+          "LIO_total_p50_p95_max_ms": [
+            57.878,
+            73.5512,
+            109.362
+          ],
+          "normal_intermediate_nodes": [
+            394,
+            396
+          ],
+          "native_grid_export_wall_s": 98.491539896,
+          "candidate_free_cells": 35012,
+          "historical_positions_in_free": 788,
+          "nonfree_pose_ids": [
+            317,
+            318
+          ],
+          "formal_map_replaced": false,
+          "interpretation": "Whole-workflow consistency, not groundtruth/safety or proof of a unique previous slowdown cause.",
+          "artifacts_deleted_by_user_request": true,
+          "retained_summary_manifest": "assets/cleanup/20261109_2hz_map_cleanup/manifest.json"
+        },
+        "unthrottled_mapping": {
+          "report": "maps/lite3_480s_stride4/REPORT.md",
+          "map_version": "lite3_480s_stride4_b6120793e0_1a52745a33",
+          "completed": true,
+          "source_scan_first_last": [
+            24,
+            4794
+          ],
+          "native_and_probe_poses": 4771,
+          "internal_missing": 0,
+          "imu_jump": 0,
+          "LIO_total_p50_p95_max_ms": [
+            58.046,
+            74.671,
+            95.589
+          ],
+          "normal_intermediate_nodes": [
+            447,
+            2542
+          ],
+          "saved_nodes_per_source_s": 6.2469388803802435,
+          "final_visual_proximity_edges": [
+            12,
+            3
+          ],
+          "nav_free_cells": 40896,
+          "occupied_pose_count": 0,
+          "formal_default_changed": false,
+          "acceptance": "Same fixed graph/offline grid regeneration only; all pose cells Free, not footprint/field safety or localization acceptance.",
+          "ground_support_threshold": 8,
+          "nav_fusion_occupancy_threshold": 0.43,
+          "all_positions_in_one_free_component": true,
+          "grid_regeneration_only": true,
+          "grid_export_seconds": 395.266515435,
+          "grid_peak_rss_kib": 4138324,
+          "comparison": "maps/lite3_480s_stride4/free_support_comparison.json"
+        }
+      },
+      "current_project_defaults": {
+        "date": "2026-11-09",
+        "explicit_user_choice": true,
+        "lio": "stride4,adaptive60k/source-s,.1-.5m,LRUenabled60000,IMU500 initialization samples",
+        "mapping": "normal1Hz,retain native intermediate RGB-D/scan,depth1,45deg,.3m global,.05m local,8supports(.500001/.49/.43),no topic_tools",
+        "promotion_only": true,
+        "binary_sha256_unchanged": "61280f0d8e8b6ebbd45b04013c772a0837bed86b7c5c0299eb1ddb5649e40bff",
+        "existing_maps_and_bindings_unchanged": true,
+        "audit": "logs/default_parameter_promotion.json"
+      },
+      "implementation_optimization": {
+        "date": "2026-11-12",
+        "scope": [
+          "ONLY_LIO unused copies and point-cloud capacity reuse",
+          "JT128 stride-selected PointCloud2 field reads",
+          "symmetric plane eigensolver",
+          "voxel estimator and association buffer reuse"
+        ],
+        "parameters_changed": false,
+        "threading_or_matching_rules_changed": false,
+        "report": "tests/output/lio_optimization/REPORT.md",
+        "runtime_replay_run": false,
+        "performance_acceptance": "Not measured; synthetic checks only; repeated-eigenvalue covariance differences recorded"
+      }
+    },
+    "map_policy_experiment": {
+      "report": "tests/output/map_policy/REPORT.md",
+      "lru_enabled_default": false,
+      "lru_capacity_default": 0,
+      "lru_capacity_for_trial": 86800,
+      "capacity_policy": "Maximum frame-end roots observed in this same baseline run; not a memory-equivalence claim.",
+      "modes": {
+        "baseline": {
+          "root_voxel_m": 0.5,
+          "half_map_indices": 100,
+          "map_policy": "native spatial"
+        },
+        "voxel1": {
+          "root_voxel_m": 1.0,
+          "half_map_indices": 50,
+          "map_policy": "native spatial"
+        },
+        "lru": {
+          "root_voxel_m": 0.5,
+          "map_policy": "frame-end least-recently-updated roots"
+        }
+      },
+      "execution": "Completed three sequential300s1x LIO-only runs, CPU0-3/OMP4; all2970 source-supported poses,0internalmissing,0jump; own processes stopped.",
+      "support": "Optional experimental LRU tested only with LIO; VIO cached-pointer lifecycle is not accepted.",
+      "result": {
+        "handleLIO_p50_ms": [
+          61.4795,
+          53.328,
+          60.5735
+        ],
+        "handleLIO_max_ms": [
+          379.601,
+          228.013,
+          218.706
+        ],
+        "cleanup_max_ms": [
+          270.918,
+          131.162,
+          8.298
+        ],
+        "rss_peak_MiB": [
+          1417.32421875,
+          1238.24609375,
+          1624.82421875
+        ],
+        "defaults_promoted": false,
+        "order": [
+          "baseline",
+          "voxel1",
+          "lru"
+        ]
+      },
+      "capacity60000_followup": {
+        "300s": "User-steered interruption at1504native frames; not a complete result.",
+        "480s": "1x failed after1082native/odom,38internalmissing,44668IMUjump;user selected stop and diagnosis only,no slow replay.",
+        "report": "tests/output/map_policy/480s_lru60000/REPORT.md",
+        "defaults_changed": false
+      },
+      "defaults_description": "Defaults fields below describe the historical comparison; current JT128 startup now uses explicit LRU60000 per user choice."
+    },
+    "live_source_time_repair": {
+      "date": "2026-11-10",
+      "baseline_commit": "12a442b9af97373ab33ae885b8ab60af780e42a9",
+      "baseline_tag": "upstream-5a15374",
+      "patch_sha256": "7dd328e81fa1361c44679f1392269d1bc23f4655811584c101a5ce25302e0039",
+      "changes": [
+        "Reject non-increasing LiDAR source stamps before touching either paired cloud/header queue",
+        "Reject equal IMU stamps; existing backward rejection retained",
+        "Application native live LiDAR stamps cloud at earliest firing, matching JT128 scan-start preprocessing contract"
+      ],
+      "report": "runs/lio_live_check/REPORT.md",
+      "binary_sha256": "3cd5770433a4777415d8a76a4ed8ec117a17f75b0f1b7c5d89cda3e36837e86f",
+      "admission_rules_superseded_by": "input_gate_cleanup; retain historical evidence"
+    },
+    "imu_startup_gap_repair": {
+      "date": "2026-11-11",
+      "patch_sha256": "d069eefe43187f5a73b475654c6b36ef131bd04c19eb77c560641925aaf27014",
+      "binary_sha256": "e7023d7bcc61a96575c39a19e665aebf0192637ebc04c462fd37ff3d6a40ca1c",
+      "source_sha256": "57ce1760b79cd04fad1772c7d089a1bb5622d3b9f32287cd7aa88f930f640701",
+      "scope": "ONLY_LIO startup restarts IMU initialization after a LiDAR-aligned forward gap, preserving established estimator behavior",
+      "observed_shutdown_fix": "Allow rclcpp context shutdown between idle loop spin and Rate.sleep",
+      "replay": "runs/outdoor_field/20261111_105948_53736/readiness_probe/gap_replay/result.json",
+      "admission_rules_superseded_by": "input_gate_cleanup; retain historical evidence"
+    },
+    "timing_fix": {
+      "date": "2026-11-12",
+      "files": {
+        "include/IMU_Processing.h": {
+          "before_sha256": "d461dea279a11c6abaea9a82df80eea0666f974b695e035db4a5f3ed2d18ee92",
+          "after_sha256": "86bc55af6d67b6ea3b54cebfcbb1f6687de7a9b5e6f7a4f464b228c6f294c6c4"
+        },
+        "src/IMU_Processing.cpp": {
+          "before_sha256": "fa76e988f7cd9212628ae50816b1fd241ba787e0925ecb294f179aa48659d98e",
+          "after_sha256": "378fc70c331ac4f7b830016fc6110ac5d1fa60b2e1243a288727cd28f88a15f7"
+        },
+        "src/LIVMapper.cpp": {
+          "before_sha256": "57ce1760b79cd04fad1772c7d089a1bb5622d3b9f32287cd7aa88f930f640701",
+          "after_sha256": "b8ba2d2a09001b2bdead4a1f437b056c10287d1fe4244fc7f89becffe945f8fe"
+        }
+      },
+      "patch_sha256": "bad7edc4ec5db9e09a4f684c8b42d0932f677bff3d4cc193b6234cdae5e35ee0",
+      "full_patch_sha256": "af16c2aa3f7994714975b19399cc5cba62bd1be319d96dbc9f459b4f66e06b74",
+      "build_exit_code": 0,
+      "build_wall_seconds": 70.313,
+      "binary_path": "/home/zhaolab/outdoor_navigation/install/fast_livo/lib/fast_livo/fastlivo_mapping",
+      "binary_sha256_after": "d0b6c502aa567a8d89b9221f50613ee1acbd13fe659c896336ddde1781c5f8cd",
+      "runtime_tests_run": false,
+      "preserved_board_changes": [
+        "non-increasing LiDAR handling",
+        "IMU initialization gap restart",
+        "SIGINT sleep cleanup"
+      ],
+      "patch": "fast_livo_timing.patch",
+      "audit": "logs/lio_timing_fix.json"
+    },
+    "input_gate_cleanup": {
+      "date": "2026-11-12",
+      "scope": "Restore pinned upstream FAST IMU/LiDAR input predicates; no runtime acceptance",
+      "upstream_tag": "upstream-5a15374",
+      "report": "tests/output/input_gate_cleanup/REPORT.md",
+      "full_patch_sha256": "9de575c9ab371f84defd2157f4b3dee392188de0befecbdf2fea9443ae9dd401",
+      "source_sha256": "b737c1f7cacd8465286130971ed389b37df25529ed17890b8bfa1aee722e6f40",
+      "binary_sha256": "1112a289d0f910d7ee59fb565b287cd55741f0f676610fd4c712c5f6ee586aeb",
+      "native_imu_max_gap_seconds": 0.2,
+      "equal_stamps_accepted_by_callback": true,
+      "initialization_gap_exception_removed": true,
+      "paired_lidar_queue_fix_preserved": true,
+      "parameters_changed": false,
+      "performance_and_time_origin_fixes_preserved": true
+    }
+  },
+  {
+    "name": "rpg_vikit",
+    "upstream_url": "https://github.com/Robotic-Developer-Road/rpg_vikit",
+    "upstream_branch": "main",
+    "upstream_commit": "4b7abc838f5d2ca9137f70f122eaaeff9eaf0f50",
+    "archive": "assets\\cache\\outdoor_navigation\\upstream\\rpg_vikit_source.zip",
+    "archive_sha256": "20cab24cf76709c4bcf10757172eb1854b49743ce947901a50445833a40b5d08",
+    "import_tag": "upstream-4b7abc8",
+    "import_commit": "a8776b32102ef59d5daa3d31d22ae97f19baac72",
+    "patched_commit": "90c42b302acc509f6e61fb8daec4092e97f2b7c4",
+    "local_source": "assets\\cache\\outdoor_navigation\\upstream\\rpg_vikit_archive\\rpg_vikit-4b7abc838f5d2ca9137f70f122eaaeff9eaf0f50",
+    "server_source": "/home/zhaolab/outdoor_navigation/third_party/rpg_vikit",
+    "patch": "vikit.patch",
+    "server_patched_commit": "90c42b302acc509f6e61fb8daec4092e97f2b7c4"
+  }
+]

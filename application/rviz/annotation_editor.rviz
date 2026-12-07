@@ -1,0 +1,53 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+  - Class: rviz_common/Tool Properties
+    Name: Tool Properties
+Visualization Manager:
+  Class: ''
+  Global Options:
+    Background Color: 32; 40; 48
+    Fixed Frame: map
+    Frame Rate: 15
+  Displays:
+    - Class: rviz_default_plugins/Map
+      Name: Formal 0.3m navigation grid
+      Enabled: true
+      Alpha: 1
+      Draw Behind: true
+      Topic:
+        Value: /map
+        Reliability Policy: Reliable
+        Durability Policy: Transient Local
+        Depth: 1
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Annotation names and boundaries
+      Enabled: true
+      Topic:
+        Value: /annotations/markers
+        Reliability Policy: Reliable
+        Durability Policy: Transient Local
+        Depth: 1
+    - Class: rviz_default_plugins/InteractiveMarkers
+      Name: Drag annotation vertices
+      Enabled: true
+      Interactive Markers Namespace: /annotations/interactive
+      Show Descriptions: true
+      Show Axes: false
+  Tools:
+    - Class: rviz_default_plugins/Interact
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/Select
+    - Class: rviz_default_plugins/SetGoal
+      Topic: /annotations/ground_point
+  Views:
+    Current:
+      Class: rviz_default_plugins/TopDownOrtho
+      Target Frame: map
+      Angle: 0
+      Scale: 4
+      X: -1
+      Y: -54
+Window Geometry:
+  Width: 1440
+  Height: 900

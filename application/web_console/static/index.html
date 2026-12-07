@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lite3 · BTC 双地图统一导航工作台</title>
+  <link rel="stylesheet" href="/console.css">
+  <script defer src="/console.js"></script>
+  <script defer src="/voice.js"></script>
+  <script defer src="/voice-review.js"></script>
+</head>
+<body>
+  <header>
+    <div><small>LITE3 / BTC + 2.5D DUAL-MAP CONSOLE</small><h1>机器狗统一工作台</h1></div>
+    <span id="btc-pill" class="badge">BTC 待机</span>
+    <span id="control-mode" class="badge">待命</span>
+    <span id="map-ready-badge" class="badge">未加载地图</span>
+    <span id="connection" class="badge">连接中</span>
+  </header>
+
+  <main>
+    <section class="workspace">
+      <div class="map-controls">
+        <label>地图 <select id="maps"><option value="">选择地图</option></select></label>
+        <button id="load" class="primary">加载地图</button>
+        <button id="continue-mapping" hidden title="基于所选地图继续建图并自动原地升级">继续建图</button>
+        <button id="fit">全图</button>
+        <span class="spacer"></span>
+        <span id="sensor-pills" class="sensor-pills"></span>
+        <div class="reconnect-group" id="reconnect-group">
+          <button id="reconnect-camera" type="button" class="mini-btn" title="仅重连 RGB-D 相机，不影响 LiDAR/IMU">重连 RGB-D</button>
+          <button id="reconnect-lidar" type="button" class="mini-btn" title="仅重连 LiDAR，不影响相机/IMU">重连 LiDAR</button>
+          <button id="reconnect-all" type="button" class="mini-btn" title="重启全部传感器进程">重连全部</button>
+        </div>
+      </div>
+
+      <div class="status-lines">
+        <div id="activity">会话：等待连接</div>
+        <div id="pose-status">BTC 定位：—</div>
+        <div id="nav-detail">导航栈：—</div>
+        <div id="inputs">传感器：等待连接</div>
+      </div>
+
+      <div class="stage">
+        <canvas id="canvas" aria-label="统一地图画布"></canvas>
+        <div class="layers" aria-label="地图图层">
+          <label><input type="checkbox" id="layer-nav-grid"> 叠显可通行栅格</label>
+          <label><input type="checkbox" id="layer-places" checked> 地点</label>
+          <label><input type="checkbox" id="layer-approach" checked> 停靠点</label>
+          <label><input type="checkbox" id="layer-pose" checked> 位姿</label>
+          <label><input type="checkbox" id="layer-trav" checked> 2.5D 感知</label>
+          <label><input type="checkbox" id="layer-field" checked> 导航路径</label>
+        </div>
+
+        <div class="map-toolbar" id="map-toolbar" hidden aria-label="快捷标注工具栏">
+          <button id="tb-edit" type="button" title="选择地点或拖拽顶点 (V)">选择/拖动 (V)</button>
+          <button id="tb-point" type="button" title="单击地图直接标点并命名 (P)">快速标点 (P)</button>
+          <button id="tb-polygon" type="button" title="单击绘区域顶点，双击或回车完成 (G)">标区域 (G)</button>
+          <button id="tb-robot-point" type="button" title="以当前机器狗位置标点并设停靠">标当前狗位置</button>
+          <button id="tb-undo" type="button" hidden>撤销顶点</button>
+          <button id="tb-finish-poly" type="button" class="primary" hidden>完成区域</button>
+          <button id="tb-save" type="button" class="primary" title="保存全部标注到板端 (Ctrl+S)">保存标注</button>
+        </div>
+
+        <div class="place-popover" id="place-popover" hidden role="dialog" aria-label="快速命名地点">
+          <div class="popover-title" id="pop-title">新建地点</div>
+          <input id="pop-name" maxlength="60" placeholder="输入地点名称（回车确认）" autocomplete="off">
+          <label class="pop-check" id="pop-approach-wrap">
+            <input type="checkbox" id="pop-approach" checked>
+            <span id="pop-approach-text">同时设为停靠点</span>
+          </label>
+          <div class="hint" id="pop-free-hint"></div>
+          <div class="row">
+            <button id="pop-ok" type="button" class="primary">确定 (Enter)</button>
+            <button id="pop-cancel" type="button">取消 (Esc)</button>
+          </div>
+        </div>
+
+        <div class="cam-preview" id="cam-preview" hidden aria-label="实时相机画面">
+          <div class="cam-preview-head">
+            <span id="cam-preview-label">相机画面</span>
+            <button id="cam-preview-toggle" type="button" class="mini-btn">展开</button>
+          </div>
+          <div class="cam-preview-body" id="cam-preview-body" hidden>
+            <img id="cam-preview-img" alt="实时相机缩略图">
+            <div class="cam-preview-empty" id="cam-preview-empty" hidden>暂无画面</div>
+          </div>
+        </div>
+
+        <div id="empty">请选择一张 v2 地图并点击「加载地图」，或点击「开始建图」</div>
+        <div class="map-footer"><span id="coordinates">滚轮缩放 · 拖动平移</span><span>总览底图 · 可叠显可通行栅格（浅色可通 / 深色占据 / 灰色未知）</span></div>
+      </div>
+
+      <div id="message" role="status" aria-live="polite"></div>
+    </section>
+
+    <aside>
+      <!-- Always-visible Core Actions -->
+      <section class="core-panel">
+        <div class="core-grid">
+          <button id="nav-start" class="primary big-btn">开启导航</button>
+          <button id="nav-stop" class="danger big-btn">停止导航（接管）</button>
+        </div>
+        <div class="core-grid">
+          <button id="models-load">加载模型（语音+Qwen）</button>
+          <button id="models-unload">卸载模型</button>
+        </div>
+        <p id="models-summary" class="hint" role="status">模型状态：检查中…</p>
+        <div class="mapping-bar">
+          <input id="map-name" maxlength="80" placeholder="新地图名称（如：园区北区）">
+          <div class="core-grid">
+            <button id="mapping">开始建图</button>
+            <button id="finish" class="primary">完成建图</button>
+          </div>
+        </div>
+        <p id="field-recording" class="hint" role="status"></p>
+      </section>
+
+      <nav class="aside-tabs" role="tablist" aria-label="功能分组">
+        <button id="tab-control" type="button" role="tab" class="tab-btn active" data-tab="control" aria-selected="true">控制与语音</button>
+        <button id="tab-edit" type="button" role="tab" class="tab-btn" data-tab="edit" aria-selected="false">地点标注</button>
+      </nav>
+
+      <!-- Tab 1: BTC Localization, Speed, Chat & Voice -->
+      <section data-tab-group="control">
+        <h2>BTC 定位与速度</h2>
+        <div class="btc-card" id="btc-card">
+          <div class="btc-card-line" id="btc-status-text">请加载地图以启动 BTC 自动定位。</div>
+          <div class="btc-card-metrics" id="btc-metrics"></div>
+        </div>
+        <div class="row">
+          <button id="clear" class="primary">重新定位</button>
+        </div>
+        <div class="speed-row">
+          <label for="field-speed">速度上限 (m/s)</label>
+          <input id="field-speed" type="number" min="0.2" max="1.5" step="0.1" value="1.0">
+          <button id="field-speed-apply">应用</button>
+        </div>
+        <p id="field-speed-status" class="hint" role="status"></p>
+      </section>
+
+      <section data-tab-group="control" id="voice-panel">
+        <h2>小浙语音与对话</h2>
+        <div class="row">
+          <button id="voice-start" class="primary" disabled>开启语音</button>
+          <button id="voice-stop" disabled>关闭语音</button>
+          <button id="voice-interrupt" disabled>停止播报</button>
+        </div>
+        <div class="row compact-checks">
+          <label><input id="voice-ptt-mode" type="checkbox"> 按住说话</label>
+          <button id="voice-ptt" style="touch-action:none" disabled hidden>按住说话</button>
+          <button id="voice-pause" disabled>暂停收音</button>
+          <label><input id="voice-record" type="checkbox"> 录音</label>
+        </div>
+        <div class="speed-row">
+          <label for="voice-volume">音量 <output id="voice-volume-value" for="voice-volume">100%</output></label>
+          <input id="voice-volume" type="range" min="0" max="100" step="1" value="100">
+        </div>
+        <p id="voice-status" class="hint" role="status">语音未开启</p>
+        <p id="voice-error" class="hint error-text" role="status"></p>
+        <p id="voice-asr" class="hint" aria-live="polite"></p>
+        <p id="voice-reply" class="hint" aria-live="polite"></p>
+
+        <div class="chat-box">
+          <textarea id="field-prompt" rows="2" aria-label="给小浙发消息" placeholder="输入指令或目的地，例如：带我去东门"></textarea>
+          <div class="row">
+            <button id="field-send" class="warning">发送给小浙</button>
+            <button id="field-pause">暂停任务</button>
+            <button id="field-resume">继续任务</button>
+          </div>
+          <div id="field-result" role="status"></div>
+          <ol id="field-events" aria-label="导航事件"></ol>
+        </div>
+
+        <details id="voice-review"><summary>历史录音回听</summary>
+          <button id="review-refresh" type="button">刷新录音列表</button>
+          <label>语音会话<select id="review-session"></select></label>
+          <p id="review-info" class="hint" role="status"></p>
+          <div id="review-controls" hidden>
+            <label>按识别结果定位<select id="review-turn"></select></label>
+            <label>按秒数查找<input id="review-start" type="number" min="0" step="0.1" value="0"></label>
+            <div class="row"><button id="review-load">查看此处</button><button id="review-next">下一段</button></div>
+            <p id="review-range" class="hint"></p>
+            <label>识别器输入<audio controls preload="none" id="review-asr"></audio></label>
+            <label>麦克风另一路<audio controls preload="none" id="review-alternate"></audio></label>
+            <label>扬声器参考<audio controls preload="none" id="review-speaker"></audio></label>
+            <details><summary>识别与停播事件</summary><pre id="review-events"></pre></details>
+          </div>
+        </details>
+      </section>
+
+      <!-- Tab 2: Simplified Place Annotations -->
+      <section data-tab-group="edit">
+        <h2>地点标注 <span id="revision" class="hint"></span></h2>
+        <div class="row">
+          <button id="point">快速标点</button>
+          <button id="mark-robot">标当前狗位置</button>
+          <button id="polygon">标区域</button>
+        </div>
+        <div class="row">
+          <button id="edit">拖动顶点</button>
+          <button id="approach">设停靠箭头</button>
+          <button id="remove-approach">移除停靠</button>
+        </div>
+        <div id="place-list" class="place-list" aria-label="已标注地点列表"></div>
+        <select id="places" aria-label="选择地点" hidden><option value="">选择地点</option></select>
+        <label>地点名称<input id="place-name" placeholder="选中地点后可改名"></label>
+        <div class="row">
+          <button id="place-finish">完成区域</button>
+          <button id="place-cancel">取消草稿</button>
+          <button id="rename">改名</button>
+          <button id="delete">删除</button>
+        </div>
+        <div class="row">
+          <button id="save" class="primary">保存标注</button>
+          <button id="reload">重载标注</button>
+        </div>
+        <p class="hint">保存标注自动绑定最近关键帧（anchor_kf_id），二次建图后地标自动跟随，并同步到导航地点库。</p>
+      </section>
+    </aside>
+  </main>
+
+  <div class="gesture" id="gesture" hidden>
+    <span id="gesture-help"></span>
+    <button id="gesture-confirm" class="primary">确认方向</button>
+    <button id="gesture-cancel">取消</button>
+  </div>
+</body>
+</html>

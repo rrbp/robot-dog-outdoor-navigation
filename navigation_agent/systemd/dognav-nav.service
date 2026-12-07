@@ -1,0 +1,21 @@
+[Unit]
+Description=dog_nav navigation: Nav2 + place_registry + nav_executive
+# Ready (Type=notify) only after Nav2 is active and nav_executive is up; restarts itself if Nav2 hangs
+# at start-up (scripts/run_nav.sh).
+
+[Service]
+Type=notify
+NotifyAccess=all
+EnvironmentFile=%h/.config/dognav/dognav.env
+ExecStart=/bin/bash ${DOGNAV_WS}/scripts/run_nav.sh
+# the user journal is not kept on this machine; log to a file instead
+StandardOutput=append:%h/.local/state/dognav/nav.log
+StandardError=inherit
+TimeoutStartSec=300
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGINT
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target

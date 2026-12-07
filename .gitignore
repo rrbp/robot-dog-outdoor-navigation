@@ -1,0 +1,62 @@
+# Build & ROS 2 colcon artifacts
+build/
+install/
+log/
+logs/
+Log/
+**/build/
+**/install/
+**/log/
+
+# Python virtualenvs & caches
+.venv/
+.venv*/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.cache/
+
+# Large runtime data, recordings, maps, models & caches
+runs/
+maps/
+models/
+downloads/
+.downloads/
+data/
+Data/
+tests/output/
+tests/lio_tuning_*/
+tests/voice_ab/results/
+tests/voice_web/
+
+# Large binary artifacts
+*.mcap
+*.bag
+*.db
+*.db3
+*.db-wal
+*.db-shm
+*.db3-wal
+*.db3-shm
+*.pcap
+*.pcapng
+*.pt
+*.pth
+*.onnx
+*.safetensors
+*.whl
+*.f32
+*.wav
+*.pcd
+*.ply
+*.log
+*.o
+*.a
+*.so
+*.so.*
+
+# Temporary backups & OS junk
+.bak_*
+*.bak_*
+.DS_Store
+Thumbs.db

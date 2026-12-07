@@ -1,0 +1,2039 @@
+--- a/include/plane_grow_filter.h
++++ b/include/plane_grow_filter.h
+@@ -80,15 +80,23 @@
+  private:
+   struct SeedCand {
+     int32_t cell;
++    int16_t r;
++    int16_t c;
+     float l3;
+     float mx, my, mz;
+     float nx, ny, nz;
+   };
+ 
++  struct QueueCell {
++    int32_t cell;
++    int16_t r;
++    int16_t c;
++  };
++
+   void ensureWorkspace();
+   int32_t nextStamp() noexcept;
+   void runRadialSlopeGround();
+-  void runScheme2Low(double &prep_ms, double &grow_ms);
++  void runScheme2Low(int max_low_row, double &prep_ms, double &grow_ms);
+ 
+   PlaneGrowFilterConfig cfg_;
+   int grid_size_ = 0;
+@@ -103,7 +111,6 @@
+   std::vector<int32_t> visit_stamp_;
+   int32_t cur_stamp_ = 0;
+ 
+-  // Pre-allocated low-zone workspaces (zero per-frame heap allocation)
+   std::vector<uint8_t> cell_lbl_;
+   std::vector<uint8_t> gnd_tmp_;
+   std::vector<uint8_t> done_buf_;
+@@ -111,7 +118,7 @@
+   std::vector<uint8_t> norm_valid_;
+ 
+   std::vector<SeedCand> seeds_;
+-  std::vector<int32_t> queue_;
++  std::vector<QueueCell> queue_;
+   std::vector<int32_t> comp_cells_;
+   std::vector<int> col_step_;
+   std::vector<float> solid_angle_;
+--- a/src/plane_grow_filter.cpp
++++ b/src/plane_grow_filter.cpp
+@@ -12,6 +12,7 @@
+ namespace {
+ 
+ constexpr float kPi = 3.14159265358979323846f;
++constexpr float kPi2 = 1.57079632679489661923f;
+ 
+ enum CellLbl : uint8_t {
+   kDrop = 0,
+@@ -45,9 +46,7 @@
+   return c;
+ }
+ 
+-// High-precision octant-reduced minimax atan2f (max error ~0.0007 deg << 0.4 deg JT128 bin)
+ inline float fast_atan2_accurate(float y, float x) noexcept {
+-  constexpr float kPi2 = 1.57079632679f;
+   const float ax = std::fabs(x);
+   const float ay = std::fabs(y);
+   const float mx = (ax > ay) ? ax : ay;
+@@ -61,6 +60,104 @@
+   return (y < 0.0f) ? -r : r;
+ }
+ 
++inline void sym3x3_minmax_eigvals(float c00, float c01, float c02,
++                                  float c11, float c12, float c22,
++                                  float &lmin_out, float &lmax_out) noexcept {
++  const float q = (c00 + c11 + c22) * (1.0f / 3.0f);
++  const float d00 = c00 - q, d11 = c11 - q, d22 = c22 - q;
++  const float p1 = c01 * c01 + c02 * c02 + c12 * c12;
++  const float p2 = d00 * d00 + d11 * d11 + d22 * d22 + 2.0f * p1;
++  if (p2 <= 1e-20f) {
++    const float v = (q > 0.0f) ? q : 0.0f;
++    lmin_out = v; lmax_out = v;
++    return;
++  }
++  const float p = std::sqrt(p2 * (1.0f / 6.0f));
++  const float inv_p = 1.0f / p;
++  const float b00 = d00 * inv_p, b11 = d11 * inv_p, b22 = d22 * inv_p;
++  const float b01 = c01 * inv_p, b02 = c02 * inv_p, b12 = c12 * inv_p;
++  const float det_b = b00 * (b11 * b22 - b12 * b12)
++                    - b01 * (b01 * b22 - b12 * b02)
++                    + b02 * (b01 * b12 - b11 * b02);
++  float r = 0.5f * det_b;
++  if (r < -1.0f) r = -1.0f;
++  else if (r > 1.0f) r = 1.0f;
++  const float phi = std::acos(r) * (1.0f / 3.0f);
++  const float e_max = q + 2.0f * p * std::cos(phi);
++  const float e_min = q + 2.0f * p * std::cos(phi + (2.0f * kPi / 3.0f));
++  lmin_out = (e_min > 0.0f) ? e_min : 0.0f;
++  lmax_out = (e_max > 0.0f) ? e_max : 0.0f;
++}
++
++struct SeedAccumF {
++  int count = 0;
++  float ox = 0.0f, oy = 0.0f, oz = 0.0f;
++  float sx = 0.0f, sy = 0.0f, sz = 0.0f;
++  float sxx = 0.0f, sxy = 0.0f, sxz = 0.0f, syy = 0.0f, syz = 0.0f, szz = 0.0f;
++
++  inline void init(float origin_x, float origin_y, float origin_z) noexcept {
++    count = 0;
++    ox = origin_x; oy = origin_y; oz = origin_z;
++    sx = sy = sz = 0.0f;
++    sxx = sxy = sxz = syy = syz = szz = 0.0f;
++  }
++
++  inline void add(float x, float y, float z) noexcept {
++    const float dx = x - ox, dy = y - oy, dz = z - oz;
++    ++count;
++    sx += dx; sy += dy; sz += dz;
++    sxx += dx * dx; sxy += dx * dy; sxz += dx * dz;
++    syy += dy * dy; syz += dy * dz; szz += dz * dz;
++  }
++
++  inline bool fitSeedIfFlat(float max_l3, float max_scat,
++                            float &mx_out, float &my_out, float &mz_out,
++                            float &nx_out, float &ny_out, float &nz_out,
++                            float &l3_out) const noexcept {
++    const float inv_n = 1.0f / static_cast<float>(count);
++    const float mx = sx * inv_n, my = sy * inv_n, mz = sz * inv_n;
++    const float c00 = sxx * inv_n - mx * mx;
++    const float c01 = sxy * inv_n - mx * my;
++    const float c02 = sxz * inv_n - mx * mz;
++    const float c11 = syy * inv_n - my * my;
++    const float c12 = syz * inv_n - my * mz;
++    const float c22 = szz * inv_n - mz * mz;
++
++    float l3 = 0.0f, l1 = 0.0f;
++    sym3x3_minmax_eigvals(c00, c01, c02, c11, c12, c22, l3, l1);
++    const float l1_safe = (l1 > 1e-12f) ? l1 : 1e-12f;
++    if (l3 >= max_l3 || l3 >= max_scat * l1_safe) return false;
++
++    const float a00 = c00 - l3, a11 = c11 - l3, a22 = c22 - l3;
++    const float r01x = c01 * c12 - c02 * a11, r01y = c02 * c01 - a00 * c12, r01z = a00 * a11 - c01 * c01;
++    const float n01 = r01x * r01x + r01y * r01y + r01z * r01z;
++    const float r02x = c01 * a22 - c02 * c12, r02y = c02 * c02 - a00 * a22, r02z = a00 * c12 - c01 * c02;
++    const float n02 = r02x * r02x + r02y * r02y + r02z * r02z;
++    const float r12x = a11 * a22 - c12 * c12, r12y = c12 * c02 - c01 * a22, r12z = c01 * c12 - a11 * c02;
++    const float n12 = r12x * r12x + r12y * r12y + r12z * r12z;
++
++    float vx, vy, vz, vn;
++    if (n01 >= n02 && n01 >= n12) { vx = r01x; vy = r01y; vz = r01z; vn = n01; }
++    else if (n02 >= n12) { vx = r02x; vy = r02y; vz = r02z; vn = n02; }
++    else { vx = r12x; vy = r12y; vz = r12z; vn = n12; }
++
++    if (vn > 1e-18f) {
++      const float inv_vn = 1.0f / std::sqrt(vn);
++      nx_out = vx * inv_vn; ny_out = vy * inv_vn; nz_out = vz * inv_vn;
++    } else {
++      Eigen::Matrix3f cov;
++      cov << c00, c01, c02, c01, c11, c12, c02, c12, c22;
++      Eigen::SelfAdjointEigenSolver<Eigen::Matrix3f> es;
++      es.computeDirect(cov, Eigen::ComputeEigenvectors);
++      const Eigen::Vector3f n = es.eigenvectors().col(0);
++      nx_out = n.x(); ny_out = n.y(); nz_out = n.z();
++    }
++    mx_out = ox + mx; my_out = oy + my; mz_out = oz + mz;
++    l3_out = l3;
++    return true;
++  }
++};
++
+ struct PlaneAccum {
+   int count = 0;
+   double ox = 0.0, oy = 0.0, oz = 0.0;
+@@ -68,28 +165,18 @@
+   double sxx = 0.0, sxy = 0.0, sxz = 0.0, syy = 0.0, syz = 0.0, szz = 0.0;
+ 
+   inline void add(float x, float y, float z) noexcept {
+-    if (count == 0) {
+-      ox = x;
+-      oy = y;
+-      oz = z;
+-    }
++    if (count == 0) { ox = x; oy = y; oz = z; }
+     ++count;
+     const double dx = static_cast<double>(x) - ox;
+     const double dy = static_cast<double>(y) - oy;
+     const double dz = static_cast<double>(z) - oz;
+-    sx += dx;
+-    sy += dy;
+-    sz += dz;
+-    sxx += dx * dx;
+-    sxy += dx * dy;
+-    sxz += dx * dz;
+-    syy += dy * dy;
+-    syz += dy * dz;
+-    szz += dz * dz;
++    sx += dx; sy += dy; sz += dz;
++    sxx += dx * dx; sxy += dx * dy; sxz += dx * dz;
++    syy += dy * dy; syz += dy * dz; szz += dz * dz;
+   }
+ 
+-  inline bool fit(Eigen::Vector3f &mean, Eigen::Vector3f &normal,
+-                  float &l3_out, float &scat_out) const noexcept {
++  inline bool fit(float &mx_out, float &my_out, float &mz_out,
++                  float &nx_out, float &ny_out, float &nz_out) const noexcept {
+     if (count < 5) return false;
+     const double inv_n = 1.0 / static_cast<double>(count);
+     const double mx = sx * inv_n, my = sy * inv_n, mz = sz * inv_n;
+@@ -103,18 +190,13 @@
+ 
+     Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> es;
+     es.computeDirect(cov, Eigen::ComputeEigenvectors);
+-    const Eigen::Vector3d ev = es.eigenvalues();
+-    const double l3 = std::max(0.0, ev[0]);
+-    const double l1 = std::max(1e-12, ev[2]);
+-    l3_out = static_cast<float>(l3);
+-    scat_out = static_cast<float>(l3 / l1);
+-    mean = Eigen::Vector3f(static_cast<float>(ox + mx),
+-                           static_cast<float>(oy + my),
+-                           static_cast<float>(oz + mz));
+     const Eigen::Vector3d n = es.eigenvectors().col(0);
+-    normal = Eigen::Vector3f(static_cast<float>(n.x()),
+-                             static_cast<float>(n.y()),
+-                             static_cast<float>(n.z()));
++    mx_out = static_cast<float>(ox + mx);
++    my_out = static_cast<float>(oy + my);
++    mz_out = static_cast<float>(oz + mz);
++    nx_out = static_cast<float>(n.x());
++    ny_out = static_cast<float>(n.y());
++    nz_out = static_cast<float>(n.z());
+     return true;
+   }
+ };
+@@ -143,7 +225,6 @@
+   if (new_grid != grid_size_) {
+     grid_size_ = new_grid;
+     range_img_.resize(grid_size_);
+-    rxy_img_.resize(grid_size_);
+     px_.resize(grid_size_);
+     py_.resize(grid_size_);
+     pz_.resize(grid_size_);
+@@ -154,7 +235,6 @@
+     cur_stamp_ = 0;
+ 
+     cell_lbl_.resize(grid_size_);
+-    gnd_tmp_.resize(grid_size_);
+     done_buf_.resize(grid_size_);
+     nx_img_.resize(grid_size_);
+     ny_img_.resize(grid_size_);
+@@ -168,6 +248,11 @@
+     pln_ny_.reserve(512);
+     pln_nz_.reserve(512);
+   }
++  const int gnd_sz = (std::min(cfg_.rows - 1, cfg_.gnd_max_ring) + 1) * cfg_.cols;
++  if (static_cast<int>(rxy_img_.size()) < gnd_sz) {
++    rxy_img_.resize(gnd_sz);
++    gnd_tmp_.resize(gnd_sz);
++  }
+   col_step_.resize(cfg_.rows, 1);
+   solid_angle_.resize(cfg_.rows, 1e-4f);
+   constexpr float kDeg2Rad = kPi / 180.0f;
+@@ -198,6 +283,7 @@
+   const int cols = cfg_.cols;
+   const int max_r = std::min(rows - 1, cfg_.gnd_max_ring);
+   const float max_slope = cfg_.gnd_max_slope;
++
+   std::memset(gnd_tmp_.data(), 0, static_cast<size_t>((max_r + 1) * cols));
+ 
+   for (int c = 0; c < cols; ++c) {
+@@ -208,20 +294,21 @@
+       const int cell = r * cols + c;
+       if (grid_to_pt_[cell] < 0) continue;
+       const float z = pz_[cell];
+-      if (z > 0.15f) break;
+-      const int cl = r * cols + wrap_col(c - 1, cols);
+-      const int cr = r * cols + wrap_col(c + 1, cols);
+-      const float r_lim = std::max(0.30f, 0.06f * range_img_[cell]);
+-      bool h_ok = (owner_[cell] > 0 && std::fabs(pln_nz_[owner_[cell]]) > 0.85f);
+-      if (!h_ok && grid_to_pt_[cl] >= 0 &&
+-          std::fabs(pz_[cl] - z) <= 0.08f && std::fabs(range_img_[cl] - range_img_[cell]) <= r_lim) {
+-        h_ok = true;
+-      }
+-      if (!h_ok && grid_to_pt_[cr] >= 0 &&
+-          std::fabs(pz_[cr] - z) <= 0.08f && std::fabs(range_img_[cr] - range_img_[cell]) <= r_lim) {
+-        h_ok = true;
++      const float d = range_img_[cell];
++      if (z > 0.45f || z < -1.5f) continue;
++
++      int h_ok = 0;
++      const int rbase = r * cols;
++      for (int dc = -2; dc <= 2; ++dc) {
++        if (dc == 0) continue;
++        const int nc = rbase + wrap_col(c + dc, cols);
++        if (grid_to_pt_[nc] < 0) continue;
++        if (std::fabs(pz_[nc] - z) <= 0.09f &&
++            std::fabs(range_img_[nc] - d) <= std::max(0.35f, 0.06f * d)) {
++          ++h_ok;
++        }
+       }
+-      if (h_ok) {
++      if (h_ok >= 2) {
+         gnd_tmp_[cell] = 1;
+         prev_r = r;
+         prev_rxy = rxy_img_[cell];
+@@ -286,93 +373,139 @@
+   }
+ }
+ 
+-void PlaneGrowFilter::runScheme2Low(double &prep_ms, double &grow_ms) {
++void PlaneGrowFilter::runScheme2Low(int max_low_row, double &prep_ms, double &grow_ms) {
+   using Clock = std::chrono::steady_clock;
+   const auto t0 = Clock::now();
+ 
+   const int rows = cfg_.rows;
+   const int cols = cfg_.cols;
+-  const int max_row = std::min(rows - 1, 72);
+-  std::memset(norm_valid_.data(), 0, static_cast<size_t>((max_row + 1) * cols));
++  const int max_row = std::min({rows - 1, 72, max_low_row});
++  if (max_row < 0) {
++    prep_ms = grow_ms = 0.0;
++    return;
++  }
++  const size_t low_cells = static_cast<size_t>((max_row + 1) * cols);
++  std::memset(norm_valid_.data(), 0, low_cells);
++
++  const float z_lim = cfg_.z_keep_below;
++  const float quad_cos = cfg_.s2_quad_cos;
++  const int32_t *__restrict g2p = grid_to_pt_.data();
++  const float *__restrict px = px_.data();
++  const float *__restrict py = py_.data();
++  const float *__restrict pz = pz_.data();
++  const float *__restrict rng = range_img_.data();
++  const uint8_t *__restrict lbl = cell_lbl_.data();
++  const int32_t *__restrict own = owner_.data();
++  const float *__restrict pnx = pln_nx_.data();
++  const float *__restrict pny = pln_ny_.data();
++  const float *__restrict pnz = pln_nz_.data();
++  float *__restrict nxi = nx_img_.data();
++  float *__restrict nyi = ny_img_.data();
++  float *__restrict nzi = nz_img_.data();
++  uint8_t *__restrict nval = norm_valid_.data();
+ 
+   for (int r = 0; r <= max_row; ++r) {
+     const int rb = r * cols;
++    const int rb_dn = (r > 0) ? ((r - 1) * cols) : -1;
++    const int rb_up = (r + 1 < rows) ? ((r + 1) * cols) : -1;
++
+     for (int c = 0; c < cols; ++c) {
+       const int cell = rb + c;
+-      if (grid_to_pt_[cell] < 0) continue;
+-      if (pz_[cell] > cfg_.z_keep_below) continue;
+-
+-      if (cell_lbl_[cell] == kPlane) {
+-        const int pid = owner_[cell];
+-        float nx = pln_nx_[pid], ny = pln_ny_[pid], nz = pln_nz_[pid];
+-        if (nx * px_[cell] + ny * py_[cell] + nz * pz_[cell] > 0.0f) {
+-          nx = -nx;
+-          ny = -ny;
+-          nz = -nz;
+-        }
+-        nx_img_[cell] = nx;
+-        ny_img_[cell] = ny;
+-        nz_img_[cell] = nz;
+-        norm_valid_[cell] = 2;
++      if (g2p[cell] < 0) continue;
++      const float cz = pz[cell];
++      if (cz > z_lim) continue;
++
++      const uint8_t cl = lbl[cell];
++      if (cl == kPlane) {
++        const int pid = own[cell];
++        float nx = pnx[pid], ny = pny[pid], nz = pnz[pid];
++        if (nx * px[cell] + ny * py[cell] + nz * cz > 0.0f) {
++          nx = -nx; ny = -ny; nz = -nz;
++        }
++        nxi[cell] = nx; nyi[cell] = ny; nzi[cell] = nz;
++        nval[cell] = 2;
+         continue;
+       }
+-      if (cell_lbl_[cell] == kGround) continue;
++      if (cl == kGround) continue;
+ 
+-      const float cx = px_[cell], cy = py_[cell], cz = pz_[cell], cd = range_img_[cell];
+-      const float sh = std::max(0.24f, 0.035f * cd);
+-      const float sv = std::max(0.30f, 0.048f * cd);
++      const float cx = px[cell], cy = py[cell], cd = rng[cell];
++      const float sh = (0.035f * cd > 0.24f) ? (0.035f * cd) : 0.24f;
++      const float sv = (0.048f * cd > 0.30f) ? (0.048f * cd) : 0.30f;
+       const float sh2 = sh * sh, sv2 = sv * sv;
+ 
+-      const int cL = rb + wrap_col(c - 1, cols);
+-      const int cR = rb + wrap_col(c + 1, cols);
+-      const int cD = (r > 0) ? ((r - 1) * cols + c) : -1;
+-      const int cU = (r + 1 < rows) ? ((r + 1) * cols + c) : -1;
+-
+-      auto get_vec = [&](int ncell, float lim2, Eigen::Vector3f &v) -> bool {
+-        if (ncell < 0 || grid_to_pt_[ncell] < 0) return false;
+-        v = Eigen::Vector3f(px_[ncell] - cx, py_[ncell] - cy, pz_[ncell] - cz);
+-        const float l2 = v.squaredNorm();
+-        return (l2 > 1e-6f && l2 <= lim2);
+-      };
++      const int cL = rb + ((c > 0) ? (c - 1) : (cols - 1));
++      const int cR = rb + ((c + 1 < cols) ? (c + 1) : 0);
+ 
+-      Eigen::Vector3f vL, vR, vD, vU;
+-      const bool okL = get_vec(cL, sh2, vL);
+-      const bool okR = get_vec(cR, sh2, vR);
+-      const bool okD = get_vec(cD, sv2, vD);
+-      const bool okU = get_vec(cU, sv2, vU);
+-      if ((!okL && !okR) || (!okD && !okU)) continue;
++      float vLx = 0, vLy = 0, vLz = 0, vRx = 0, vRy = 0, vRz = 0;
++      bool okL = false, okR = false;
++      if (g2p[cL] >= 0) {
++        vLx = px[cL] - cx; vLy = py[cL] - cy; vLz = pz[cL] - cz;
++        const float l2 = vLx * vLx + vLy * vLy + vLz * vLz;
++        okL = (l2 > 1e-6f && l2 <= sh2);
++      }
++      if (g2p[cR] >= 0) {
++        vRx = px[cR] - cx; vRy = py[cR] - cy; vRz = pz[cR] - cz;
++        const float l2 = vRx * vRx + vRy * vRy + vRz * vRz;
++        okR = (l2 > 1e-6f && l2 <= sh2);
++      }
++      if (!okL && !okR) continue;
++
++      float vDx = 0, vDy = 0, vDz = 0, vUx = 0, vUy = 0, vUz = 0;
++      bool okD = false, okU = false;
++      if (rb_dn >= 0) {
++        const int cD = rb_dn + c;
++        if (g2p[cD] >= 0) {
++          vDx = px[cD] - cx; vDy = py[cD] - cy; vDz = pz[cD] - cz;
++          const float l2 = vDx * vDx + vDy * vDy + vDz * vDz;
++          okD = (l2 > 1e-6f && l2 <= sv2);
++        }
++      }
++      if (rb_up >= 0) {
++        const int cU = rb_up + c;
++        if (g2p[cU] >= 0) {
++          vUx = px[cU] - cx; vUy = py[cU] - cy; vUz = pz[cU] - cz;
++          const float l2 = vUx * vUx + vUy * vUy + vUz * vUz;
++          okU = (l2 > 1e-6f && l2 <= sv2);
++        }
++      }
++      if (!okD && !okU) continue;
+ 
+-      Eigen::Vector3f qn[4];
++      float qx[4], qy[4], qz[4];
+       int nq = 0;
+-      auto add_q = [&](const Eigen::Vector3f &vh, const Eigen::Vector3f &vv) {
+-        Eigen::Vector3f n = vh.cross(vv);
+-        const float nl = n.norm();
+-        if (nl < 1e-5f) return;
+-        n /= nl;
+-        if (n.x() * cx + n.y() * cy + n.z() * cz > 0.0f) n = -n;
+-        qn[nq++] = n;
++      auto add_q = [&](float ax, float ay, float az, float bx, float by, float bz) noexcept {
++        float nx = ay * bz - az * by;
++        float ny = az * bx - ax * bz;
++        float nz = ax * by - ay * bx;
++        const float nl2 = nx * nx + ny * ny + nz * nz;
++        if (nl2 < 1e-10f) return;
++        const float inv_nl = 1.0f / std::sqrt(nl2);
++        nx *= inv_nl; ny *= inv_nl; nz *= inv_nl;
++        if (nx * cx + ny * cy + nz * cz > 0.0f) {
++          nx = -nx; ny = -ny; nz = -nz;
++        }
++        qx[nq] = nx; qy[nq] = ny; qz[nq] = nz;
++        ++nq;
+       };
+-      if (okR && okU) add_q(vR, vU);
+-      if (okL && okU) add_q(-vL, vU);
+-      if (okR && okD) add_q(vR, -vD);
+-      if (okL && okD) add_q(-vL, -vD);
++      if (okR && okU) add_q(vRx, vRy, vRz, vUx, vUy, vUz);
++      if (okL && okU) add_q(-vLx, -vLy, -vLz, vUx, vUy, vUz);
++      if (okR && okD) add_q(vRx, vRy, vRz, -vDx, -vDy, -vDz);
++      if (okL && okD) add_q(-vLx, -vLy, -vLz, -vDx, -vDy, -vDz);
+       if (nq < 2) continue;
+ 
+-      Eigen::Vector3f navg = Eigen::Vector3f::Zero();
+-      for (int i = 0; i < nq; ++i) navg += qn[i];
+-      const float nl = navg.norm();
+-      if (nl < 1e-5f) continue;
+-      navg /= nl;
++      float ax = 0.0f, ay = 0.0f, az = 0.0f;
++      for (int i = 0; i < nq; ++i) { ax += qx[i]; ay += qy[i]; az += qz[i]; }
++      const float nl2 = ax * ax + ay * ay + az * az;
++      if (nl2 < 1e-10f) continue;
++      const float inv_nl = 1.0f / std::sqrt(nl2);
++      ax *= inv_nl; ay *= inv_nl; az *= inv_nl;
+ 
+       int good_q = 0;
+       for (int i = 0; i < nq; ++i) {
+-        if (qn[i].dot(navg) >= cfg_.s2_quad_cos) ++good_q;
++        if (qx[i] * ax + qy[i] * ay + qz[i] * az >= quad_cos) ++good_q;
+       }
+-      if (good_q >= std::max(2, nq - 1)) {
+-        nx_img_[cell] = navg.x();
+-        ny_img_[cell] = navg.y();
+-        nz_img_[cell] = navg.z();
+-        norm_valid_[cell] = 1;
++      if (good_q >= ((nq > 2) ? (nq - 1) : 2)) {
++        nxi[cell] = ax; nyi[cell] = ay; nzi[cell] = az;
++        nval[cell] = 1;
+       }
+     }
+   }
+@@ -380,88 +513,95 @@
+ 
+   static constexpr int kDr8[8] = {-1, -1, -1, 0, 0, 1, 1, 1};
+   static constexpr int kDc8[8] = {-1, 0, 1, -1, 1, -1, 0, 1};
+-  std::memset(done_buf_.data(), 0, static_cast<size_t>((max_row + 1) * cols));
++  std::memset(done_buf_.data(), 0, low_cells);
++
++  const float grow_cos = cfg_.s2_grow_cos;
++  uint8_t *__restrict done = done_buf_.data();
++  int32_t *__restrict vstamp = visit_stamp_.data();
++  uint8_t *__restrict lbl_mut = cell_lbl_.data();
++  const float *__restrict sa = solid_angle_.data();
+ 
+   for (int r0 = 0; r0 <= max_row; ++r0) {
+     const int rb = r0 * cols;
+     for (int c0 = 0; c0 < cols; ++c0) {
+       const int start = rb + c0;
+-      if (done_buf_[start] || norm_valid_[start] != 1) continue;
++      if (done[start] || nval[start] != 1) continue;
+ 
+       const int32_t st = nextStamp();
+       queue_.clear();
+       comp_cells_.clear();
+-      queue_.push_back(start);
+-      visit_stamp_[start] = st;
+-      done_buf_[start] = 1;
++      queue_.push_back({start, static_cast<int16_t>(r0), static_cast<int16_t>(c0)});
++      vstamp[start] = st;
++      done[start] = 1;
+ 
+       float area_sum = 0.0f;
+-      int new_pts = 0;
+-      int je1_pts = 0;
+-      int rough_adj = 0;
+-      float zmin = pz_[start], zmax = pz_[start];
+-      float xmin = px_[start], xmax = px_[start], ymin = py_[start], ymax = py_[start];
++      int new_pts = 0, je1_pts = 0, rough_adj = 0;
++      float zmin = pz[start], zmax = pz[start];
++      float xmin = px[start], xmax = px[start], ymin = py[start], ymax = py[start];
+       size_t head = 0;
+ 
+       while (head < queue_.size()) {
+-        const int cur = queue_[head++];
+-        const int cr = cur / cols;
+-        const int cc = cur - cr * cols;
+-        const float cx = px_[cur], cy = py_[cur], cz = pz_[cur], cd = range_img_[cur];
+-        const float cnx = nx_img_[cur], cny = ny_img_[cur], cnz = nz_img_[cur];
++        const QueueCell qc = queue_[head++];
++        const int cur = qc.cell;
++        const int cr = qc.r;
++        const int cc = qc.c;
++        const float cx = px[cur], cy = py[cur], cz = pz[cur], cd = rng[cur];
++        const float cnx = nxi[cur], cny = nyi[cur], cnz = nzi[cur];
+ 
+         ++new_pts;
+         comp_cells_.push_back(cur);
+-        area_sum += cd * cd * solid_angle_[cr];
+-        zmin = std::min(zmin, cz);
+-        zmax = std::max(zmax, cz);
+-        xmin = std::min(xmin, cx);
+-        xmax = std::max(xmax, cx);
+-        ymin = std::min(ymin, cy);
+-        ymax = std::max(ymax, cy);
++        area_sum += cd * cd * sa[cr];
++        if (cz < zmin) zmin = cz;
++        if (cz > zmax) zmax = cz;
++        if (cx < xmin) xmin = cx;
++        if (cx > xmax) xmax = cx;
++        if (cy < ymin) ymin = cy;
++        if (cy > ymax) ymax = cy;
+ 
+-        const float step_lim = std::max(0.24f, 0.032f * cd);
++        const float step_lim = (0.032f * cd > 0.24f) ? (0.032f * cd) : 0.24f;
+         const float step_lim2 = step_lim * step_lim;
+-        const float rough_lim = std::max(0.45f, 0.06f * cd);
++        const float rough_lim = (0.06f * cd > 0.45f) ? (0.06f * cd) : 0.45f;
+         const float rough_lim2 = rough_lim * rough_lim;
++        const bool inner_col = (cc > 0 && cc + 1 < cols);
+ 
+         for (int k = 0; k < 8; ++k) {
+           const int nr = cr + kDr8[k];
+           if (nr < 0 || nr > max_row) continue;
+-          const int nc = wrap_col(cc + kDc8[k], cols);
++          const int nc = inner_col ? (cc + kDc8[k]) : wrap_col(cc + kDc8[k], cols);
+           const int ncell = nr * cols + nc;
+-          if (grid_to_pt_[ncell] < 0 || visit_stamp_[ncell] == st) continue;
+-          if (cell_lbl_[ncell] == kGround) continue;
++          if (g2p[ncell] < 0 || vstamp[ncell] == st) continue;
++          if (lbl_mut[ncell] == kGround) continue;
+ 
+-          const float dx = px_[ncell] - cx, dy = py_[ncell] - cy, dz = pz_[ncell] - cz;
++          const float dx = px[ncell] - cx, dy = py[ncell] - cy, dz = pz[ncell] - cz;
+           const float d3_2 = dx * dx + dy * dy + dz * dz;
+ 
+-          if (norm_valid_[ncell] == 0) {
++          const uint8_t nv = nval[ncell];
++          if (nv == 0) {
+             if (d3_2 <= rough_lim2) {
+-              visit_stamp_[ncell] = st;
++              vstamp[ncell] = st;
+               ++rough_adj;
+             }
+             continue;
+           }
+           if (d3_2 > step_lim2) continue;
+ 
+-          const float ndot = cnx * nx_img_[ncell] + cny * ny_img_[ncell] + cnz * nz_img_[ncell];
+-          if (ndot < cfg_.s2_grow_cos) {
++          if (cnx * nxi[ncell] + cny * nyi[ncell] + cnz * nzi[ncell] < grow_cos) {
+             if (d3_2 <= rough_lim2) {
+-              visit_stamp_[ncell] = st;
++              vstamp[ncell] = st;
+               ++rough_adj;
+             }
+             continue;
+           }
+ 
+-          if (done_buf_[ncell] && norm_valid_[ncell] != 2) continue;
+-          visit_stamp_[ncell] = st;
+-          if (norm_valid_[ncell] == 2) {
++          if (done[ncell] && nv != 2) continue;
++          vstamp[ncell] = st;
++          if (nv == 2) {
+             ++je1_pts;
+-            area_sum += range_img_[ncell] * range_img_[ncell] * solid_angle_[nr];
++            const float nd = rng[ncell];
++            area_sum += nd * nd * sa[nr];
+           } else {
+-            done_buf_[ncell] = 1;
+-            queue_.push_back(ncell);
++            done[ncell] = 1;
++            queue_.push_back({ncell, static_cast<int16_t>(nr), static_cast<int16_t>(nc)});
+           }
+         }
+       }
+@@ -475,7 +615,7 @@
+                                xy_span <= 0.65f && coh >= 0.50f);
+       if (big_surface || attached_to_je1 || trunk_like) {
+         for (int cell : comp_cells_) {
+-          if (cell_lbl_[cell] == kDrop) cell_lbl_[cell] = kLowSmooth;
++          if (lbl_mut[cell] == kDrop) lbl_mut[cell] = kLowSmooth;
+         }
+       }
+     }
+@@ -501,24 +641,43 @@
+   const float min_r2 = cfg_.min_range * cfg_.min_range;
+   const float max_r2 = cfg_.max_range * cfg_.max_range;
+   const float inv_2pi = static_cast<float>(cols) / (2.0f * kPi);
++  const int gnd_max_ring = cfg_.gnd_max_ring;
++  const float z_low_lim = cfg_.z_keep_below;
+ 
+-  std::fill(grid_to_pt_.begin(), grid_to_pt_.end(), -1);
++  std::memset(grid_to_pt_.data(), 0xFF, grid_to_pt_.size() * sizeof(int32_t));
+   std::memset(owner_.data(), 0, owner_.size() * sizeof(int32_t));
+   std::memset(seed_tried_.data(), 0, seed_tried_.size());
+   std::memset(cell_lbl_.data(), kDrop, cell_lbl_.size());
+-  pt_to_cell_.assign(pts.size(), -1);
++  pt_to_cell_.resize(pts.size());
+   pln_nx_.assign(1, 0.0f);
+   pln_ny_.assign(1, 0.0f);
+   pln_nz_.assign(1, 1.0f);
+ 
+-  // Stage 1: Exact std::atan2 projection onto 128x900 native range image
++  // Stage 1: Hastings atan2 projection; compute rxy sqrt ONLY for ground rings <= gnd_max_ring.
+   size_t valid_cnt = 0;
+-  for (size_t i = 0; i < pts.size(); ++i) {
++  int max_low_row = -1;
++  int32_t *__restrict g2p = grid_to_pt_.data();
++  int32_t *__restrict p2c = pt_to_cell_.data();
++  float *__restrict rng = range_img_.data();
++  float *__restrict rxy = rxy_img_.data();
++  float *__restrict px = px_.data();
++  float *__restrict py = py_.data();
++  float *__restrict pz = pz_.data();
++
++  const size_t n_pts = pts.size();
++  for (size_t i = 0; i < n_pts; ++i) {
+     const float x = pts[i].x, y = pts[i].y, z = pts[i].z;
+-    const float r2 = x * x + y * y + z * z;
+-    if (!(r2 >= min_r2 && r2 <= max_r2)) continue;
++    const float rxy2 = x * x + y * y;
++    const float r2 = rxy2 + z * z;
++    if (!(r2 >= min_r2 && r2 <= max_r2)) {
++      p2c[i] = -1;
++      continue;
++    }
+     const int row = static_cast<int>(pts[i].ring);
+-    if (row < 0 || row >= rows) continue;
++    if (row < 0 || row >= rows) {
++      p2c[i] = -1;
++      continue;
++    }
+     ++valid_cnt;
+     const float az = fast_atan2_accurate(y, x) + kPi;
+     int col = static_cast<int>(az * inv_2pi);
+@@ -526,57 +685,90 @@
+     else if (col < 0) col += cols;
+     const int cell = row * cols + col;
+     const float r = std::sqrt(r2);
+-    if (grid_to_pt_[cell] < 0 || r < range_img_[cell]) {
+-      range_img_[cell] = r;
+-      rxy_img_[cell] = std::sqrt(x * x + y * y);
+-      px_[cell] = x;
+-      py_[cell] = y;
+-      pz_[cell] = z;
+-      grid_to_pt_[cell] = static_cast<int32_t>(i);
++    if (g2p[cell] < 0 || r < rng[cell]) {
++      rng[cell] = r;
++      if (row <= gnd_max_ring) rxy[cell] = std::sqrt(rxy2);
++      px[cell] = x;
++      py[cell] = y;
++      pz[cell] = z;
++      g2p[cell] = static_cast<int32_t>(i);
++      if (z <= z_low_lim && row > max_low_row) max_low_row = row;
+     }
+-    pt_to_cell_[i] = cell;
++    p2c[i] = cell;
+   }
+   st.valid_points = valid_cnt;
+   const auto t1 = Clock::now();
+ 
+-  // Stage 2: Sparse seed scan + 5x5 shifted PCA + sort flattest seeds first
++  // Stage 2: Sparse seed scan + center-shifted float32 5x5 PCA + eigenvalues-first fast reject!
+   seeds_.clear();
+   const int s_stride = std::max(1, cfg_.seed_stride);
++  const float seed_max_scat = cfg_.seed_max_scat;
++  const float seed_max_sigma = cfg_.seed_max_sigma;
++  const float tol_rel_35 = 0.35f * cfg_.tol_rel;
++
+   for (int r0 = 1; r0 < rows - 1; r0 += s_stride) {
+     const int cstep = col_step_[r0];
+     const int c_stride = s_stride * cstep;
+     const int r_lo = std::max(0, r0 - 2);
+     const int r_hi = std::min(rows - 1, r0 + 2);
++    const bool check_gnd = (r0 <= 6);
++    const int margin = 2 * cstep;
++
+     for (int c0 = 0; c0 < cols; c0 += c_stride) {
+       const int center = r0 * cols + c0;
+-      if (grid_to_pt_[center] < 0) continue;
++      if (g2p[center] < 0) continue;
+ 
+-      const float d0 = range_img_[center];
+-      const float z0 = pz_[center];
+-      const float d_gate = std::max(0.45f, 0.14f * d0);
+-
+-      PlaneAccum acc;
+-      for (int nr = r_lo; nr <= r_hi; ++nr) {
+-        const int rb = nr * cols;
+-        for (int k = -2; k <= 2; ++k) {
+-          const int nc = wrap_col(c0 + k * cstep, cols);
+-          const int ncell = rb + nc;
+-          if (grid_to_pt_[ncell] < 0) continue;
+-          const bool close_r = std::fabs(range_img_[ncell] - d0) <= d_gate;
+-          const bool flat_gnd = (r0 <= 6) && (std::fabs(pz_[ncell] - z0) <= 0.12f);
+-          if (close_r || flat_gnd) {
+-            acc.add(px_[ncell], py_[ncell], pz_[ncell]);
++      const float d0 = rng[center];
++      const float x0 = px[center], y0 = py[center], z0 = pz[center];
++      const float d_gate = (0.14f * d0 > 0.45f) ? (0.14f * d0) : 0.45f;
++      const bool inner = (c0 >= margin && c0 < cols - margin);
++
++      SeedAccumF acc;
++      acc.init(x0, y0, z0);
++
++      if (inner) {
++        if (!check_gnd) {
++          for (int nr = r_lo; nr <= r_hi; ++nr) {
++            const int rb = nr * cols + c0;
++            for (int k = -2; k <= 2; ++k) {
++              const int ncell = rb + k * cstep;
++              if (g2p[ncell] >= 0 && std::fabs(rng[ncell] - d0) <= d_gate) {
++                acc.add(px[ncell], py[ncell], pz[ncell]);
++              }
++            }
++          }
++        } else {
++          for (int nr = r_lo; nr <= r_hi; ++nr) {
++            const int rb = nr * cols + c0;
++            for (int k = -2; k <= 2; ++k) {
++              const int ncell = rb + k * cstep;
++              if (g2p[ncell] >= 0 &&
++                  (std::fabs(rng[ncell] - d0) <= d_gate || std::fabs(pz[ncell] - z0) <= 0.12f)) {
++                acc.add(px[ncell], py[ncell], pz[ncell]);
++              }
++            }
++          }
++        }
++      } else {
++        for (int nr = r_lo; nr <= r_hi; ++nr) {
++          const int rb = nr * cols;
++          for (int k = -2; k <= 2; ++k) {
++            const int ncell = rb + wrap_col(c0 + k * cstep, cols);
++            if (g2p[ncell] < 0) continue;
++            if (std::fabs(rng[ncell] - d0) <= d_gate ||
++                (check_gnd && std::fabs(pz[ncell] - z0) <= 0.12f)) {
++              acc.add(px[ncell], py[ncell], pz[ncell]);
++            }
+           }
+         }
+       }
++
+       if (acc.count < 8) continue;
+-      Eigen::Vector3f mean, normal;
+-      float l3 = 0.0f, scat = 1.0f;
+-      if (!acc.fit(mean, normal, l3, scat)) continue;
+-      const float eff_sig = std::max(cfg_.seed_max_sigma, 0.35f * cfg_.tol_rel * d0);
+-      if (l3 < eff_sig * eff_sig && scat < cfg_.seed_max_scat) {
+-        seeds_.push_back(SeedCand{center, l3, mean.x(), mean.y(), mean.z(),
+-                                  normal.x(), normal.y(), normal.z()});
++      const float eff_sig = (tol_rel_35 * d0 > seed_max_sigma) ? (tol_rel_35 * d0) : seed_max_sigma;
++      float mx, my, mz, nx, ny, nz, l3;
++      if (acc.fitSeedIfFlat(eff_sig * eff_sig, seed_max_scat, mx, my, mz, nx, ny, nz, l3)) {
++        seeds_.push_back(SeedCand{center, static_cast<int16_t>(r0), static_cast<int16_t>(c0),
++                                  l3, mx, my, mz, nx, ny, nz});
+       }
+     }
+   }
+@@ -584,91 +776,150 @@
+             [](const SeedCand &a, const SeedCand &b) { return a.l3 < b.l3; });
+   const auto t2 = Clock::now();
+ 
+-  // Stage 3: Iterative BFS plane region growing (je1: 8-nbr + jump 1 empty cell)
++  // Stage 3: Iterative BFS plane region growing (division-free queue + unrolled jump_empty)
+   static constexpr int kDr4[4] = {0, 0, -1, 1};
+   static constexpr int kDc4[4] = {-1, 1, 0, 0};
+   static constexpr int kDr8[8] = {-1, -1, -1, 0, 0, 1, 1, 1};
+   static constexpr int kDc8[8] = {-1, 0, 1, -1, 1, -1, 0, 1};
+-  const int n_dirs = cfg_.jump_empty ? 8 : 4;
+-  const int *drs = cfg_.jump_empty ? kDr8 : kDr4;
+-  const int *dcs = cfg_.jump_empty ? kDc8 : kDc4;
+-  const int max_s = cfg_.jump_empty ? 2 : 1;
++
++  int32_t *__restrict own = owner_.data();
++  uint8_t *__restrict tried = seed_tried_.data();
++  int32_t *__restrict vstamp = visit_stamp_.data();
++  uint8_t *__restrict lbl = cell_lbl_.data();
++  const float *__restrict sa = solid_angle_.data();
++  const int *__restrict csteps = col_step_.data();
++  const float tol_min = cfg_.tol_min;
++  const float tol_rel = cfg_.tol_rel;
++  const bool jump_empty = cfg_.jump_empty;
+ 
+   int32_t next_plane_id = 1;
+   for (const SeedCand &sc : seeds_) {
+-    if (owner_[sc.cell] != 0 || seed_tried_[sc.cell]) continue;
++    if (own[sc.cell] != 0 || tried[sc.cell]) continue;
+     const int32_t stmp = nextStamp();
+ 
+-    Eigen::Vector3f mean(sc.mx, sc.my, sc.mz);
+-    Eigen::Vector3f normal(sc.nx, sc.ny, sc.nz);
++    float mx = sc.mx, my = sc.my, mz = sc.mz;
++    float pnx = sc.nx, pny = sc.ny, pnz = sc.nz;
++    bool is_horiz = std::fabs(pnz) > 0.85f;
+     PlaneAccum acc;
+     queue_.clear();
+-    queue_.push_back(sc.cell);
+-    visit_stamp_[sc.cell] = stmp;
+-    acc.add(px_[sc.cell], py_[sc.cell], pz_[sc.cell]);
++    queue_.push_back({sc.cell, sc.r, sc.c});
++    vstamp[sc.cell] = stmp;
++    acc.add(px[sc.cell], py[sc.cell], pz[sc.cell]);
+ 
+     float area_sum = 0.0f;
+     bool locked = false;
+     size_t head = 0;
+ 
+-    while (head < queue_.size()) {
+-      const int c = queue_[head++];
+-      const int r0 = c / cols;
+-      const int col0 = c - r0 * cols;
+-      const float cx = px_[c], cy = py_[c], cz = pz_[c];
+-      const float dc = range_img_[c];
+-      area_sum += dc * dc * solid_angle_[r0];
+-
+-      const bool is_horiz = std::fabs(normal.z()) > 0.85f;
+-      const float max_step = is_horiz
+-          ? std::min(20.0f, std::max(1.2f, 0.70f * dc))
+-          : std::min(2.2f, std::max(0.55f, 0.15f * dc));
+-      const float max_step2 = max_step * max_step;
+-      const int cs = cfg_.jump_empty ? col_step_[r0] : 1;
+-
+-      for (int d = 0; d < n_dirs; ++d) {
+-        const int dr = drs[d];
+-        const int dc_step = dcs[d] * cs;
+-        for (int s = 1; s <= max_s; ++s) {
+-          const int nr = r0 + s * dr;
+-          if (nr < 0 || nr >= rows) break;
+-          const int nc = wrap_col(col0 + s * dc_step, cols);
+-          const int ncell = nr * cols + nc;
++    if (jump_empty) {
++      while (head < queue_.size()) {
++        const QueueCell qc = queue_[head++];
++        const int c = qc.cell;
++        const int r0 = qc.r;
++        const int col0 = qc.c;
++        const float cx = px[c], cy = py[c], cz = pz[c];
++        const float dc = rng[c];
++        area_sum += dc * dc * sa[r0];
++
++        const float max_step = is_horiz
++            ? std::min(20.0f, std::max(1.2f, 0.70f * dc))
++            : std::min(2.2f, std::max(0.55f, 0.15f * dc));
++        const float max_step2 = max_step * max_step;
++        const int cs = csteps[r0];
++        const bool inner_col = (col0 >= 2 * cs && col0 < cols - 2 * cs);
++
++        for (int d = 0; d < 8; ++d) {
++          const int dr = kDr8[d];
++          const int dc_step = kDc8[d] * cs;
++
++          int nr = r0 + dr;
++          if (nr < 0 || nr >= rows) continue;
++          int nc = inner_col ? (col0 + dc_step) : wrap_col(col0 + dc_step, cols);
++          int ncell = nr * cols + nc;
++
++          if (g2p[ncell] < 0) {
++            nr += dr;
++            if (nr < 0 || nr >= rows) continue;
++            nc = inner_col ? (nc + dc_step) : wrap_col(col0 + 2 * dc_step, cols);
++            ncell = nr * cols + nc;
++            if (g2p[ncell] < 0) continue;
++          }
+ 
+-          if (grid_to_pt_[ncell] < 0) {
+-            if (!cfg_.jump_empty) break;
+-            continue;
++          if (vstamp[ncell] == stmp || own[ncell] != 0) continue;
++
++          const float nx = px[ncell], ny = py[ncell], nz = pz[ncell];
++          const float dx = nx - cx, dy = ny - cy, dz = nz - cz;
++          if (dx * dx + dy * dy + dz * dz > max_step2) continue;
++
++          const float dn = rng[ncell];
++          const float tol = (tol_rel * dn > tol_min) ? (tol_rel * dn) : tol_min;
++          const float pdist = std::fabs((nx - mx) * pnx + (ny - my) * pny + (nz - mz) * pnz);
++          if (pdist > tol) continue;
++
++          vstamp[ncell] = stmp;
++          queue_.push_back({ncell, static_cast<int16_t>(nr), static_cast<int16_t>(nc)});
++          if (!locked) {
++            acc.add(nx, ny, nz);
++            if (acc.count == 20 || acc.count == 80 || acc.count == 200) {
++              float nmx, nmy, nmz, nnx, nny, nnz;
++              if (acc.fit(nmx, nmy, nmz, nnx, nny, nnz)) {
++                if (std::fabs(nnx * pnx + nny * pny + nnz * pnz) > 0.90f) {
++                  mx = nmx; my = nmy; mz = nmz;
++                  pnx = nnx; pny = nny; pnz = nnz;
++                  is_horiz = std::fabs(pnz) > 0.85f;
++                }
++              }
++              if (acc.count == 200) locked = true;
++            }
+           }
+-          if (visit_stamp_[ncell] == stmp || owner_[ncell] != 0) break;
++        }
++      }
++    } else {
++      while (head < queue_.size()) {
++        const QueueCell qc = queue_[head++];
++        const int c = qc.cell;
++        const int r0 = qc.r;
++        const int col0 = qc.c;
++        const float cx = px[c], cy = py[c], cz = pz[c];
++        const float dc = rng[c];
++        area_sum += dc * dc * sa[r0];
++
++        const float max_step = is_horiz
++            ? std::min(20.0f, std::max(1.2f, 0.70f * dc))
++            : std::min(2.2f, std::max(0.55f, 0.15f * dc));
++        const float max_step2 = max_step * max_step;
++
++        for (int d = 0; d < 4; ++d) {
++          const int nr = r0 + kDr4[d];
++          if (nr < 0 || nr >= rows) continue;
++          const int nc = wrap_col(col0 + kDc4[d], cols);
++          const int ncell = nr * cols + nc;
++          if (g2p[ncell] < 0 || vstamp[ncell] == stmp || own[ncell] != 0) continue;
+ 
+-          const float nx = px_[ncell], ny = py_[ncell], nz = pz_[ncell];
++          const float nx = px[ncell], ny = py[ncell], nz = pz[ncell];
+           const float dx = nx - cx, dy = ny - cy, dz = nz - cz;
+-          if (dx * dx + dy * dy + dz * dz > max_step2) break;
++          if (dx * dx + dy * dy + dz * dz > max_step2) continue;
+ 
+-          const float dn = range_img_[ncell];
+-          const float tol = std::max(cfg_.tol_min, cfg_.tol_rel * dn);
+-          const float pdist = std::fabs((nx - mean.x()) * normal.x() +
+-                                        (ny - mean.y()) * normal.y() +
+-                                        (nz - mean.z()) * normal.z());
+-          if (pdist > tol) break;
++          const float dn = rng[ncell];
++          const float tol = (tol_rel * dn > tol_min) ? (tol_rel * dn) : tol_min;
++          const float pdist = std::fabs((nx - mx) * pnx + (ny - my) * pny + (nz - mz) * pnz);
++          if (pdist > tol) continue;
+ 
+-          visit_stamp_[ncell] = stmp;
+-          queue_.push_back(ncell);
++          vstamp[ncell] = stmp;
++          queue_.push_back({ncell, static_cast<int16_t>(nr), static_cast<int16_t>(nc)});
+           if (!locked) {
+             acc.add(nx, ny, nz);
+             if (acc.count == 20 || acc.count == 80 || acc.count == 200) {
+-              Eigen::Vector3f new_mean, new_normal;
+-              float l3 = 0.0f, scat = 1.0f;
+-              if (acc.fit(new_mean, new_normal, l3, scat)) {
+-                if (std::fabs(new_normal.dot(normal)) > 0.90f) {
+-                  mean = new_mean;
+-                  normal = new_normal;
++              float nmx, nmy, nmz, nnx, nny, nnz;
++              if (acc.fit(nmx, nmy, nmz, nnx, nny, nnz)) {
++                if (std::fabs(nnx * pnx + nny * pny + nnz * pnz) > 0.90f) {
++                  mx = nmx; my = nmy; mz = nmz;
++                  pnx = nnx; pny = nny; pnz = nnz;
++                  is_horiz = std::fabs(pnz) > 0.85f;
+                 }
+               }
+               if (acc.count == 200) locked = true;
+             }
+           }
+-          break;
+         }
+       }
+     }
+@@ -677,51 +928,51 @@
+                         (area_sum >= cfg_.min_area_m2);
+     if (accept) {
+       const int32_t pid = next_plane_id++;
+-      pln_nx_.push_back(normal.x());
+-      pln_ny_.push_back(normal.y());
+-      pln_nz_.push_back(normal.z());
+-      for (int cell : queue_) {
+-        owner_[cell] = pid;
+-        seed_tried_[cell] = 1;
+-        cell_lbl_[cell] = kPlane;
++      pln_nx_.push_back(pnx);
++      pln_ny_.push_back(pny);
++      pln_nz_.push_back(pnz);
++      for (const QueueCell &qc : queue_) {
++        own[qc.cell] = pid;
++        tried[qc.cell] = 1;
++        lbl[qc.cell] = kPlane;
+       }
+     } else {
+-      for (int cell : queue_) {
+-        seed_tried_[cell] = 1;
++      for (const QueueCell &qc : queue_) {
++        tried[qc.cell] = 1;
+       }
+     }
+   }
+   const auto t3 = Clock::now();
+ 
+-  // Stage 4: Low-zone processing
+   double gnd_ms = 0.0, lp_ms = 0.0, lg_ms = 0.0;
+   if (cfg_.low_zone_mode == 2) {
+     runRadialSlopeGround();
+     const auto t4 = Clock::now();
+     gnd_ms = std::chrono::duration<double, std::milli>(t4 - t3).count();
+-    runScheme2Low(lp_ms, lg_ms);
++    runScheme2Low(max_low_row, lp_ms, lg_ms);
+ 
+-    for (size_t i = 0; i < pts.size(); ++i) {
+-      const int cell = pt_to_cell_[i];
++    uint8_t *__restrict ok = out_keep.data();
++    for (size_t i = 0; i < n_pts; ++i) {
++      const int cell = p2c[i];
+       if (cell < 0) continue;
+-      const uint8_t lbl = cell_lbl_[cell];
+-      if (lbl != kDrop) {
+-        out_keep[i] = 1;
++      const uint8_t cl = lbl[cell];
++      if (cl != kDrop) {
++        ok[i] = 1;
+         ++st.kept_total;
+-        if (lbl == kPlane) ++st.kept_plane;
+-        else if (lbl == kGround) ++st.kept_ground;
++        if (cl == kPlane) ++st.kept_plane;
++        else if (cl == kGround) ++st.kept_ground;
+         else ++st.kept_low_extra;
+       }
+     }
+   } else {
+-    // Mode 0: direct low-z passthrough (z <= z_keep_below)
+-    for (size_t i = 0; i < pts.size(); ++i) {
+-      const int cell = pt_to_cell_[i];
++    uint8_t *__restrict ok = out_keep.data();
++    for (size_t i = 0; i < n_pts; ++i) {
++      const int cell = p2c[i];
+       if (cell < 0) continue;
+-      const bool is_plane = (owner_[cell] > 0);
+-      const bool is_low_z = (pts[i].z <= cfg_.z_keep_below);
++      const bool is_plane = (own[cell] > 0);
++      const bool is_low_z = (pts[i].z <= z_low_lim);
+       if (is_plane || is_low_z) {
+-        out_keep[i] = 1;
++        ok[i] = 1;
+         ++st.kept_total;
+         if (is_plane) ++st.kept_plane;
+         else ++st.kept_low_extra;
+--- a/include/voxel_map.h
++++ b/include/voxel_map.h
+@@ -106,16 +106,19 @@
+   bool operator==(const VOXEL_LOCATION &other) const { return (x == other.x && y == other.y && z == other.z); }
+ };
+ 
+-// Hash value
++// Hash value (fast bitwise spatial hash; zero 64-bit division/modulo overhead)
+ namespace std
+ {
+ template <> struct hash<VOXEL_LOCATION>
+ {
+-  int64_t operator()(const VOXEL_LOCATION &s) const
++  size_t operator()(const VOXEL_LOCATION &s) const noexcept
+   {
+-    using std::hash;
+-    using std::size_t;
+-    return ((((s.z) * VOXELMAP_HASH_P) % VOXELMAP_MAX_N + (s.y)) * VOXELMAP_HASH_P) % VOXELMAP_MAX_N + (s.x);
++    const uint64_t x = static_cast<uint64_t>(s.x) * 73856093ULL;
++    const uint64_t y = static_cast<uint64_t>(s.y) * 19349663ULL;
++    const uint64_t z = static_cast<uint64_t>(s.z) * 83492791ULL;
++    uint64_t h = x ^ y ^ z;
++    h ^= (h >> 33);
++    return static_cast<size_t>(h);
+   }
+ };
+ } // namespace std
+@@ -150,6 +153,7 @@
+   int new_points_;
+   bool init_octo_;
+   bool update_enable_;
++  std::list<VOXEL_LOCATION>::iterator lru_it_;
+ 
+   VoxelOctoTree(int max_layer, int layer, int points_size_threshold, int max_points_num, float planer_threshold)
+       : max_layer_(max_layer), layer_(layer), points_size_threshold_(points_size_threshold), max_points_num_(max_points_num),
+@@ -231,6 +235,10 @@
+     feats_undistort_.reset(new PointCloudXYZI());
+     feats_down_body_.reset(new PointCloudXYZI());
+     feats_down_world_.reset(new PointCloudXYZI());
++    if (config_setting_.lru_enabled && config_setting_.lru_capacity > 0)
++    {
++      voxel_map_.reserve(static_cast<size_t>(config_setting_.lru_capacity) + 8192);
++    }
+   };
+ 
+   void StateEstimation(StatesGroup &state_propagat);
+@@ -244,8 +252,15 @@
+ 
+   void BuildResidualListOMP(std::vector<pointWithVar> &pv_list, std::vector<PointToPlane> &ptpl_list);
+ 
+-  void build_single_residual(pointWithVar &pv, const VoxelOctoTree *current_octo, const int current_layer, bool &is_sucess, double &prob,
+-                             PointToPlane &single_ptpl);
++  struct ResidualMatch
++  {
++    const VoxelPlane *plane_ptr_ = nullptr;
++    float dis_to_plane_ = 0.0f;
++    int layer_ = 0;
++  };
++
++  void build_single_residual(pointWithVar &pv, const VoxelOctoTree *current_octo, const int current_layer, bool &is_sucess,
++                             double &best_sigma_l, double &best_d2, double &best_score, ResidualMatch &match);
+ 
+   void pubVoxelMap();
+ 
+@@ -254,14 +269,13 @@
+ 
+ private:
+   pcl::PointCloud<pcl::PointXYZI>::Ptr world_lidar_{new pcl::PointCloud<pcl::PointXYZI>};
+-  Eigen::Matrix<double, Eigen::Dynamic, 6> Hsub_buffer_;
+-  Eigen::Matrix<double, 6, Eigen::Dynamic> Hsub_T_R_inv_buffer_;
+-  Eigen::VectorXd meas_vec_buffer_;
+-  std::vector<PointToPlane> all_ptpl_list_;
+-  std::vector<bool> useful_ptpl_;
++  std::vector<V3D> point_imu_list_;
++  std::vector<V3D> point_world_prop_list_;
++  std::vector<M3D> var_prop_list_;
++  std::vector<ResidualMatch> all_match_list_;
++  std::vector<uint8_t> useful_ptpl_;
+ 
+   std::list<VOXEL_LOCATION> lru_order_;
+-  std::unordered_map<VOXEL_LOCATION, std::list<VOXEL_LOCATION>::iterator> lru_index_;
+ 
+   void GetUpdatePlane(const VoxelOctoTree *current_octo, const int pub_max_voxel_layer, std::vector<VoxelPlane> &plane_list);
+ 
+--- a/src/voxel_map.cpp
++++ b/src/voxel_map.cpp
+@@ -12,25 +12,53 @@
+ 
+ #include "voxel_map.h"
+ using namespace Eigen;
++namespace
++{
++inline double symQuad3(const Eigen::Vector3d &v, const Eigen::Matrix3d &M) noexcept
++{
++  const double v0 = v[0], v1 = v[1], v2 = v[2];
++  return v0 * (M(0, 0) * v0 + 2.0 * (M(0, 1) * v1 + M(0, 2) * v2)) +
++         v1 * (M(1, 1) * v1 + 2.0 * M(1, 2) * v2) +
++         v2 * (M(2, 2) * v2);
++}
++
++inline double symQuad6(const Eigen::Vector3d &a, const Eigen::Vector3d &b, const Eigen::Matrix<double, 6, 6> &M) noexcept
++{
++  const double v[6] = {a[0], a[1], a[2], b[0], b[1], b[2]};
++  double sum = 0.0;
++  for (int i = 0; i < 6; ++i)
++  {
++    double row = M(i, i) * v[i];
++    for (int j = i + 1; j < 6; ++j) row += 2.0 * M(i, j) * v[j];
++    sum += v[i] * row;
++  }
++  return sum;
++}
++} // namespace
++
++// Mathematically exact closed-form identity:
++// cov = range_var * d*d^T + (r^2 * sin^2(deg)) * (I - d*d^T)
++//     = perp_var * I + (range_var - perp_var) * d*d^T
+ void calcBodyCov(Eigen::Vector3d &pb, const float range_inc, const float degree_inc, Eigen::Matrix3d &cov)
+ {
+   if (pb[2] == 0) pb[2] = 0.0001;
+-  float range = sqrt(pb[0] * pb[0] + pb[1] * pb[1] + pb[2] * pb[2]);
+-  float range_var = range_inc * range_inc;
+-  Eigen::Matrix2d direction_var;
+-  direction_var << pow(sin(DEG2RAD(degree_inc)), 2), 0, 0, pow(sin(DEG2RAD(degree_inc)), 2);
+-  Eigen::Vector3d direction(pb);
+-  direction.normalize();
+-  Eigen::Matrix3d direction_hat;
+-  direction_hat << 0, -direction(2), direction(1), direction(2), 0, -direction(0), -direction(1), direction(0), 0;
+-  Eigen::Vector3d base_vector1(1, 1, -(direction(0) + direction(1)) / direction(2));
+-  base_vector1.normalize();
+-  Eigen::Vector3d base_vector2 = base_vector1.cross(direction);
+-  base_vector2.normalize();
+-  Eigen::Matrix<double, 3, 2> N;
+-  N << base_vector1(0), base_vector2(0), base_vector1(1), base_vector2(1), base_vector1(2), base_vector2(2);
+-  Eigen::Matrix<double, 3, 2> A = range * direction_hat * N;
+-  cov = direction * range_var * direction.transpose() + A * direction_var * A.transpose();
++  const double x = pb[0], y = pb[1], z = pb[2];
++  const double r2 = x * x + y * y + z * z;
++  const double inv_r2 = 1.0 / r2;
++  const double range_var = static_cast<double>(range_inc) * static_cast<double>(range_inc);
++  const double s = std::sin(DEG2RAD(static_cast<double>(degree_inc)));
++  const double perp_var = r2 * s * s;
++  const double k = (range_var - perp_var) * inv_r2;
++
++  const double kxy = k * x * y;
++  const double kxz = k * x * z;
++  const double kyz = k * y * z;
++  cov(0, 0) = perp_var + k * x * x;
++  cov(1, 1) = perp_var + k * y * y;
++  cov(2, 2) = perp_var + k * z * z;
++  cov(0, 1) = cov(1, 0) = kxy;
++  cov(0, 2) = cov(2, 0) = kxz;
++  cov(1, 2) = cov(2, 1) = kyz;
+ }
+ 
+ void loadVoxelConfig(rclcpp::Node::SharedPtr &node, VoxelMapConfig &voxel_config)
+@@ -92,50 +120,57 @@
+   plane->covariance_ = Eigen::Matrix3d::Zero();
+   plane->center_ = Eigen::Vector3d::Zero();
+   plane->normal_ = Eigen::Vector3d::Zero();
+-  plane->points_size_ = points.size();
++  plane->points_size_ = static_cast<int>(points.size());
+   plane->radius_ = 0;
+-  for (auto pv : points)
++  for (const auto &pv : points)
+   {
+-    plane->covariance_ += pv.point_w * pv.point_w.transpose();
++    plane->covariance_.noalias() += pv.point_w * pv.point_w.transpose();
+     plane->center_ += pv.point_w;
+   }
+-  plane->center_ = plane->center_ / plane->points_size_;
+-  plane->covariance_ = plane->covariance_ / plane->points_size_ - plane->center_ * plane->center_.transpose();
+-  // The covariance is symmetric; eigenvalues and matching columns are in ascending order.
+-  const Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> es(plane->covariance_);
++  const double inv_n = 1.0 / static_cast<double>(plane->points_size_);
++  plane->center_ *= inv_n;
++  plane->covariance_ = plane->covariance_ * inv_n - plane->center_ * plane->center_.transpose();
++  // Closed-form 3x3 symmetric eigensolver (exact ascending order, ~4-5x faster than QR).
++  Eigen::SelfAdjointEigenSolver<Eigen::Matrix3d> es;
++  es.computeDirect(plane->covariance_, Eigen::ComputeEigenvectors);
+   const Eigen::Matrix3d &evecs = es.eigenvectors();
+   const Eigen::Vector3d &evals = es.eigenvalues();
+   constexpr int evalsMin = 0, evalsMid = 1, evalsMax = 2;
+-  Eigen::Matrix3d J_Q;
+-  J_Q << 1.0 / plane->points_size_, 0, 0, 0, 1.0 / plane->points_size_, 0, 0, 0, 1.0 / plane->points_size_;
+-  // && evals(evalsMid) > 0.05
+-  //&& evals(evalsMid) > 0.01
+   if (evals(evalsMin) < planer_threshold_)
+   {
+-    for (int i = 0; i < points.size(); i++)
+-    {
+-      Eigen::Matrix<double, 6, 3> J;
+-      Eigen::Matrix3d F;
+-      for (int m = 0; m < 3; m++)
+-      {
+-        if (m != evalsMin)
+-        {
+-          Eigen::Matrix<double, 1, 3> F_m =
+-              (points[i].point_w - plane->center_).transpose() / ((plane->points_size_) * (evals[evalsMin] - evals[m])) *
+-              (evecs.col(m) * evecs.col(evalsMin).transpose() + evecs.col(evalsMin) * evecs.col(m).transpose());
+-          F.row(m) = F_m;
+-        }
+-        else
+-        {
+-          Eigen::Matrix<double, 1, 3> F_m;
+-          F_m << 0, 0, 0;
+-          F.row(m) = F_m;
+-        }
+-      }
+-      J.block<3, 3>(0, 0) = evecs * F;
+-      J.block<3, 3>(3, 0) = J_Q;
+-      plane->plane_var_ += J * points[i].var * J.transpose();
+-    }
++    // Algebraically factored J * var * J^T:
++    // J = [A_i; inv_n * I], where A_i = u1*r1^T + u2*r2^T.
++    const Eigen::Vector3d u0 = evecs.col(0);
++    const Eigen::Vector3d u1 = evecs.col(1);
++    const Eigen::Vector3d u2 = evecs.col(2);
++    const double s1 = inv_n / (evals[0] - evals[1]);
++    const double s2 = inv_n / (evals[0] - evals[2]);
++
++    Eigen::Matrix3d cov_nn = Eigen::Matrix3d::Zero();
++    Eigen::Matrix3d cov_nq = Eigen::Matrix3d::Zero();
++    Eigen::Matrix3d sum_var = Eigen::Matrix3d::Zero();
++    for (const auto &pv : points)
++    {
++      const Eigen::Vector3d d = pv.point_w - plane->center_;
++      const double d_u0 = d.dot(u0);
++      const double d_u1 = d.dot(u1);
++      const double d_u2 = d.dot(u2);
++      const Eigen::Vector3d f1 = s1 * (d_u1 * u0 + d_u0 * u1);
++      const Eigen::Vector3d f2 = s2 * (d_u2 * u0 + d_u0 * u2);
++      // A_i = u1 * f1^T + u2 * f2^T -> A_i * var = u1 * (var * f1)^T + u2 * (var * f2)^T
++      const Eigen::Vector3d vf1 = pv.var * f1;
++      const Eigen::Vector3d vf2 = pv.var * f2;
++      const Eigen::Matrix3d A_var = u1 * vf1.transpose() + u2 * vf2.transpose();
++      cov_nn.noalias() += u1 * ((f1.dot(vf1)) * u1.transpose() + (f2.dot(vf1)) * u2.transpose())
++                        + u2 * ((f1.dot(vf2)) * u1.transpose() + (f2.dot(vf2)) * u2.transpose());
++      cov_nq.noalias() += A_var;
++      sum_var.noalias() += pv.var;
++    }
++    cov_nq *= inv_n;
++    plane->plane_var_.block<3, 3>(0, 0) = cov_nn;
++    plane->plane_var_.block<3, 3>(0, 3) = cov_nq;
++    plane->plane_var_.block<3, 3>(3, 0) = cov_nq.transpose();
++    plane->plane_var_.block<3, 3>(3, 3) = sum_var * (inv_n * inv_n);
+ 
+     plane->normal_ = evecs.col(evalsMin);
+     plane->y_normal_ = evecs.col(evalsMid);
+@@ -364,30 +399,43 @@
+ 
+ void VoxelMapManager::StateEstimation(StatesGroup &state_propagat)
+ {
+-  cross_mat_list_.clear();
+-  cross_mat_list_.reserve(feats_down_size_);
+-  body_cov_list_.clear();
+-  body_cov_list_.reserve(feats_down_size_);
+-
+-  // build_residual_time = 0.0;
+-  // ekf_time = 0.0;
+-  // double t0 = omp_get_wtime();
+-
+-  for (size_t i = 0; i < feats_down_body_->size(); i++)
+-  {
+-    V3D point_this(feats_down_body_->points[i].x, feats_down_body_->points[i].y, feats_down_body_->points[i].z);
+-    if (point_this[2] == 0) { point_this[2] = 0.001; }
++  const size_t n_pts = feats_down_body_->size();
++  cross_mat_list_.resize(n_pts);
++  body_cov_list_.resize(n_pts);
++  point_imu_list_.resize(n_pts);
++  point_world_prop_list_.resize(n_pts);
++  var_prop_list_.resize(n_pts);
++  pv_list_.resize(n_pts);
++
++  const M3D R_prop_ext = state_propagat.rot_end * extR_;
++  const M3D R_prop_ext_T = R_prop_ext.transpose();
++  const M3D &R_prop = state_propagat.rot_end;
++  const V3D &t_prop = state_propagat.pos_end;
++  const float dept_err = static_cast<float>(config_setting_.dept_err_);
++  const float beam_err = static_cast<float>(config_setting_.beam_err_);
++
++  // Precompute all state_propagat-dependent quantities ONCE across all ICP iterations!
++  for (size_t i = 0; i < n_pts; i++)
++  {
++    const auto &fp = feats_down_body_->points[i];
++    V3D point_b(fp.x, fp.y, fp.z);
++    if (point_b[2] == 0) { point_b[2] = 0.001; }
+     M3D var;
+-    calcBodyCov(point_this, config_setting_.dept_err_, config_setting_.beam_err_, var);
+-    body_cov_list_.push_back(var);
+-    point_this = extR_ * point_this + extT_;
++    calcBodyCov(point_b, dept_err, beam_err, var);
++    body_cov_list_[i] = var;
++
++    const V3D point_imu = extR_ * point_b + extT_;
++    point_imu_list_[i] = point_imu;
+     M3D point_crossmat;
+-    point_crossmat << SKEW_SYM_MATRX(point_this);
+-    cross_mat_list_.push_back(point_crossmat);
+-  }
++    point_crossmat << SKEW_SYM_MATRX(point_imu);
++    cross_mat_list_[i] = point_crossmat;
++
++    point_world_prop_list_[i] = R_prop * point_imu + t_prop;
++    var_prop_list_[i].noalias() = R_prop_ext * var * R_prop_ext_T;
+ 
+-  pv_list_.clear();
+-  pv_list_.resize(feats_down_size_);
++    pv_list_[i].point_b << fp.x, fp.y, fp.z;
++    pv_list_[i].body_var = var;
++  }
+ 
+   int rematch_num = 0;
+   MD(DIM_STATE, DIM_STATE) G, H_T_H, I_STATE;
+@@ -395,149 +443,97 @@
+   H_T_H.setZero();
+   I_STATE.setIdentity();
+ 
+-  bool flg_EKF_inited, flg_EKF_converged, EKF_stop_flg = 0;
++  bool flg_EKF_converged = false, EKF_stop_flg = false;
+   for (int iterCount = 0; iterCount < config_setting_.max_iterations_; iterCount++)
+   {
+-    double total_residual = 0.0;
+-    TransformLidar(state_.rot_end, state_.pos_end, feats_down_body_, world_lidar_);
+-    M3D rot_var = state_.cov.block<3, 3>(0, 0);
+-    M3D t_var = state_.cov.block<3, 3>(3, 3);
+-    for (size_t i = 0; i < feats_down_body_->size(); i++)
++    const M3D &R_cur = state_.rot_end;
++    const M3D R_cur_T = R_cur.transpose();
++    const V3D &t_cur = state_.pos_end;
++    const M3D rot_var = state_.cov.block<3, 3>(0, 0);
++    const M3D t_var = state_.cov.block<3, 3>(3, 3);
++
++    // Fused world transform + point covariance update (avoids separate TransformLidar pass).
++    for (size_t i = 0; i < n_pts; i++)
+     {
+       pointWithVar &pv = pv_list_[i];
+-      pv.point_b << feats_down_body_->points[i].x, feats_down_body_->points[i].y, feats_down_body_->points[i].z;
+-      pv.point_w << world_lidar_->points[i].x, world_lidar_->points[i].y, world_lidar_->points[i].z;
+-
+-      M3D cov = body_cov_list_[i];
+-      M3D point_crossmat = cross_mat_list_[i];
+-      cov = state_.rot_end * cov * state_.rot_end.transpose() + (-point_crossmat) * rot_var * (-point_crossmat.transpose()) + t_var;
+-      pv.var = cov;
+-      pv.body_var = body_cov_list_[i];
++      pv.point_w.noalias() = R_cur * point_imu_list_[i] + t_cur;
++      const M3D &point_crossmat = cross_mat_list_[i];
++      pv.var.noalias() = R_cur * body_cov_list_[i] * R_cur_T
++                       - point_crossmat * rot_var * point_crossmat
++                       + t_var;
+     }
+-    ptpl_list_.clear();
+-
+-    // double t1 = omp_get_wtime();
+ 
+     BuildResidualListOMP(pv_list_, ptpl_list_);
+ 
+-    // build_residual_time += omp_get_wtime() - t1;
++    double total_residual = 0.0;
++    effct_feat_num_ = 0;
++    Eigen::Matrix<double, 6, 6> H6 = Eigen::Matrix<double, 6, 6>::Zero();
++    Eigen::Matrix<double, 6, 1> HTz = Eigen::Matrix<double, 6, 1>::Zero();
++
++    // Direct symmetric 6x6 register accumulation (100% mathematically identical to Hsub_T_R_inv * Hsub).
++    for (size_t i = 0; i < n_pts; i++)
++    {
++      if (!useful_ptpl_[i]) continue;
++      ++effct_feat_num_;
++      const ResidualMatch &m = all_match_list_[i];
++      const VoxelPlane &plane = *m.plane_ptr_;
++      total_residual += std::fabs(m.dis_to_plane_);
++
++      const V3D d_prop = point_world_prop_list_[i] - plane.center_;
++      const V3D neg_n = -plane.normal_;
++      const double sigma_l = symQuad6(d_prop, neg_n, plane.plane_var_);
++      const double n_var_n = symQuad3(plane.normal_, var_prop_list_[i]);
++      const double r_inv = 1.0 / (0.001 + sigma_l + n_var_n);
++
++      const V3D n_body = R_cur_T * plane.normal_;
++      const V3D A = point_imu_list_[i].cross(n_body);
++      const double h[6] = {A[0], A[1], A[2], plane.normal_[0], plane.normal_[1], plane.normal_[2]};
++      const double meas = -static_cast<double>(m.dis_to_plane_);
++
++      for (int r = 0; r < 6; ++r)
++      {
++        const double hr_w = h[r] * r_inv;
++        HTz[r] += hr_w * meas;
++        for (int c = r; c < 6; ++c)
++        {
++          H6(r, c) += hr_w * h[c];
++        }
++      }
++    }
+ 
+-    for (int i = 0; i < ptpl_list_.size(); i++)
++    for (int r = 1; r < 6; ++r)
+     {
+-      total_residual += fabs(ptpl_list_[i].dis_to_plane_);
++      for (int c = 0; c < r; ++c) H6(r, c) = H6(c, r);
+     }
+-    effct_feat_num_ = ptpl_list_.size();
+-    cout << "[ LIO ] Raw feature num: " << feats_undistort_->size() << ", downsampled feature num:" << feats_down_size_ 
++
++    cout << "[ LIO ] Raw feature num: " << feats_undistort_->size() << ", downsampled feature num:" << feats_down_size_
+          << " effective feature num: " << effct_feat_num_ << " average residual: " << total_residual / effct_feat_num_ << endl;
+ 
+-    /*** Computation of Measuremnt Jacobian matrix H and measurents covarience
+-     * ***/
+-    // Only the active rows/columns enter the update; keep the backing storage for later iterations/scans.
+-    if (Hsub_buffer_.rows() < effct_feat_num_)
+-    {
+-      Hsub_buffer_.resize(effct_feat_num_, 6);
+-      Hsub_T_R_inv_buffer_.resize(6, effct_feat_num_);
+-      meas_vec_buffer_.resize(effct_feat_num_);
+-    }
+-    auto Hsub = Hsub_buffer_.topRows(effct_feat_num_);
+-    auto Hsub_T_R_inv = Hsub_T_R_inv_buffer_.leftCols(effct_feat_num_);
+-    auto meas_vec = meas_vec_buffer_.head(effct_feat_num_);
+-    for (int i = 0; i < effct_feat_num_; i++)
+-    {
+-      auto &ptpl = ptpl_list_[i];
+-      V3D point_this(ptpl.point_b_);
+-      point_this = extR_ * point_this + extT_;
+-      V3D point_body(ptpl.point_b_);
+-      M3D point_crossmat;
+-      point_crossmat << SKEW_SYM_MATRX(point_this);
+-
+-      /*** get the normal vector of closest surface/corner ***/
+-
+-      V3D point_world = state_propagat.rot_end * point_this + state_propagat.pos_end;
+-      Eigen::Matrix<double, 1, 6> J_nq;
+-      J_nq.block<1, 3>(0, 0) = point_world - ptpl_list_[i].center_;
+-      J_nq.block<1, 3>(0, 3) = -ptpl_list_[i].normal_;
+-
+-      M3D var;
+-      // V3D normal_b = state_.rot_end.inverse() * ptpl_list_[i].normal_;
+-      // V3D point_b = ptpl_list_[i].point_b_;
+-      // double cos_theta = fabs(normal_b.dot(point_b) / point_b.norm());
+-      // ptpl_list_[i].body_cov_ = ptpl_list_[i].body_cov_ * (1.0 / cos_theta) * (1.0 / cos_theta);
+-
+-      // point_w cov
+-      // var = state_propagat.rot_end * extR_ * ptpl_list_[i].body_cov_ * (state_propagat.rot_end * extR_).transpose() +
+-      //       state_propagat.cov.block<3, 3>(3, 3) + (-point_crossmat) * state_propagat.cov.block<3, 3>(0, 0) * (-point_crossmat).transpose();
+-
+-      // point_w cov (another_version)
+-      // var = state_propagat.rot_end * extR_ * ptpl_list_[i].body_cov_ * (state_propagat.rot_end * extR_).transpose() +
+-      //       state_propagat.cov.block<3, 3>(3, 3) - point_crossmat * state_propagat.cov.block<3, 3>(0, 0) * point_crossmat;
+-
+-      // point_body cov
+-      var = state_propagat.rot_end * extR_ * ptpl_list_[i].body_cov_ * (state_propagat.rot_end * extR_).transpose();
+-
+-      double sigma_l = J_nq * ptpl_list_[i].plane_var_ * J_nq.transpose();
+-
+-      const double r_inv = 1.0 / (0.001 + sigma_l + ptpl_list_[i].normal_.transpose() * var * ptpl_list_[i].normal_);
+-      // r_inv = 1.0 / (sigma_l + ptpl_list_[i].normal_.transpose() * var * ptpl_list_[i].normal_);
+-
+-      /*** calculate the Measuremnt Jacobian matrix H ***/
+-      V3D A(point_crossmat * state_.rot_end.transpose() * ptpl_list_[i].normal_);
+-      Hsub.row(i) << VEC_FROM_ARRAY(A), ptpl_list_[i].normal_[0], ptpl_list_[i].normal_[1], ptpl_list_[i].normal_[2];
+-      Hsub_T_R_inv.col(i) << A[0] * r_inv, A[1] * r_inv, A[2] * r_inv, ptpl_list_[i].normal_[0] * r_inv,
+-          ptpl_list_[i].normal_[1] * r_inv, ptpl_list_[i].normal_[2] * r_inv;
+-      meas_vec(i) = -ptpl_list_[i].dis_to_plane_;
+-    }
+     EKF_stop_flg = false;
+     flg_EKF_converged = false;
+-    /*** Iterative Kalman Filter Update ***/
+-    // auto &&Hsub_T = Hsub.transpose();
+-    auto &&HTz = Hsub_T_R_inv * meas_vec;
+-    // fout_dbg<<"HTz: "<<HTz<<endl;
+-    H_T_H.block<6, 6>(0, 0) = Hsub_T_R_inv * Hsub;
+-    // EigenSolver<Matrix<double, 6, 6>> es(H_T_H.block<6,6>(0,0));
+-    MD(DIM_STATE, DIM_STATE) &&K_1 = (H_T_H.block<DIM_STATE, DIM_STATE>(0, 0) + state_.cov.block<DIM_STATE, DIM_STATE>(0, 0).inverse()).inverse();
+-    G.block<DIM_STATE, 6>(0, 0) = K_1.block<DIM_STATE, 6>(0, 0) * H_T_H.block<6, 6>(0, 0);
++    H_T_H.block<6, 6>(0, 0) = H6;
++    MD(DIM_STATE, DIM_STATE) K_1 = (H_T_H + state_.cov.inverse()).inverse();
++    G.block<DIM_STATE, 6>(0, 0).noalias() = K_1.block<DIM_STATE, 6>(0, 0) * H6;
+     auto vec = state_propagat - state_;
+     VD(DIM_STATE)
+-    solution = K_1.block<DIM_STATE, 6>(0, 0) * HTz + vec.block<DIM_STATE, 1>(0, 0) - G.block<DIM_STATE, 6>(0, 0) * vec.block<6, 1>(0, 0);
+-    int minRow, minCol;
++    solution = K_1.block<DIM_STATE, 6>(0, 0) * HTz + vec - G.block<DIM_STATE, 6>(0, 0) * vec.block<6, 1>(0, 0);
+     state_ += solution;
+     auto rot_add = solution.block<3, 1>(0, 0);
+     auto t_add = solution.block<3, 1>(3, 0);
+     if ((rot_add.norm() * 57.3 < 0.01) && (t_add.norm() * 100 < 0.015)) { flg_EKF_converged = true; }
+     V3D euler_cur = state_.rot_end.eulerAngles(2, 1, 0);
+ 
+-    /*** Rematch Judgement ***/
+-
+     if (flg_EKF_converged || ((rematch_num == 0) && (iterCount == (config_setting_.max_iterations_ - 2)))) { rematch_num++; }
+ 
+-    /*** Convergence Judgements and Covariance Update ***/
+     if (!EKF_stop_flg && (rematch_num >= 2 || (iterCount == config_setting_.max_iterations_ - 1)))
+     {
+-      /*** Covariance Update ***/
+-      // _state.cov = (I_STATE - G) * _state.cov;
+-      state_.cov.block<DIM_STATE, DIM_STATE>(0, 0) =
+-          (I_STATE.block<DIM_STATE, DIM_STATE>(0, 0) - G.block<DIM_STATE, DIM_STATE>(0, 0)) * state_.cov.block<DIM_STATE, DIM_STATE>(0, 0);
+-      // total_distance += (_state.pos_end - position_last).norm();
++      state_.cov = (I_STATE - G) * state_.cov;
+       position_last_ = state_.pos_end;
+       geoQuat_ = tf::createQuaternionMsgFromRollPitchYaw(euler_cur(0), euler_cur(1), euler_cur(2));
+-
+-      // VD(DIM_STATE) K_sum  = K.rowwise().sum();
+-      // VD(DIM_STATE) P_diag = _state.cov.diagonal();
+       EKF_stop_flg = true;
+     }
+     if (EKF_stop_flg) break;
+   }
+-
+-  // double t2 = omp_get_wtime();
+-  // scan_count++;
+-  // ekf_time = t2 - t0 - build_residual_time;
+-
+-  // ave_build_residual_time = ave_build_residual_time * (scan_count - 1) / scan_count + build_residual_time / scan_count;
+-  // ave_ekf_time = ave_ekf_time * (scan_count - 1) / scan_count + ekf_time / scan_count;
+-
+-  // cout << "[ Mapping ] ekf_time: " << ekf_time << "s, build_residual_time: " << build_residual_time << "s" << endl;
+-  // cout << "[ Mapping ] ave_ekf_time: " << ave_ekf_time << "s, ave_build_residual_time: " << ave_build_residual_time << "s" << endl;
+ }
+ 
+ void VoxelMapManager::TransformLidar(const Eigen::Matrix3d rot, const Eigen::Vector3d t, const PointCloudXYZI::Ptr &input_cloud,
+@@ -598,25 +594,26 @@
+     auto iter = voxel_map_.find(position);
+     if (iter != voxel_map_.end())
+     {
+-      voxel_map_[position]->temp_points_.push_back(p_v);
+-      voxel_map_[position]->new_points_++;
++      VoxelOctoTree *octo = iter->second;
++      octo->temp_points_.push_back(p_v);
++      octo->new_points_++;
+     }
+     else
+     {
+       VoxelOctoTree *octo_tree = new VoxelOctoTree(max_layer, 0, layer_init_num[0], max_points_num, planer_threshold);
+-      voxel_map_[position] = octo_tree;
+       if (config_setting_.lru_enabled)
+       {
+         lru_order_.push_front(position);
+-        lru_index_[position] = lru_order_.begin();
++        octo_tree->lru_it_ = lru_order_.begin();
+       }
+-      voxel_map_[position]->quater_length_ = voxel_size / 4;
+-      voxel_map_[position]->voxel_center_[0] = (0.5 + position.x) * voxel_size;
+-      voxel_map_[position]->voxel_center_[1] = (0.5 + position.y) * voxel_size;
+-      voxel_map_[position]->voxel_center_[2] = (0.5 + position.z) * voxel_size;
+-      voxel_map_[position]->temp_points_.push_back(p_v);
+-      voxel_map_[position]->new_points_++;
+-      voxel_map_[position]->layer_init_num_ = layer_init_num;
++      octo_tree->quater_length_ = voxel_size / 4;
++      octo_tree->voxel_center_[0] = (0.5 + position.x) * voxel_size;
++      octo_tree->voxel_center_[1] = (0.5 + position.y) * voxel_size;
++      octo_tree->voxel_center_[2] = (0.5 + position.z) * voxel_size;
++      octo_tree->temp_points_.push_back(p_v);
++      octo_tree->new_points_++;
++      octo_tree->layer_init_num_ = layer_init_num;
++      voxel_map_.emplace(position, octo_tree);
+     }
+   }
+   for (auto iter = voxel_map_.begin(); iter != voxel_map_.end(); ++iter)
+@@ -643,44 +640,49 @@
+ 
+ void VoxelMapManager::UpdateVoxelMap(const std::vector<pointWithVar> &input_points)
+ {
+-  float voxel_size = config_setting_.max_voxel_size_;
+-  float planer_threshold = config_setting_.planner_threshold_;
+-  int max_layer = config_setting_.max_layer_;
+-  int max_points_num = config_setting_.max_points_num_;
++  const float voxel_size = static_cast<float>(config_setting_.max_voxel_size_);
++  const float inv_voxel = 1.0f / voxel_size;
++  const float planer_threshold = static_cast<float>(config_setting_.planner_threshold_);
++  const int max_layer = config_setting_.max_layer_;
++  const int max_points_num = config_setting_.max_points_num_;
++  const bool lru_en = config_setting_.lru_enabled;
+   std::vector<int> layer_init_num = convertToIntVectorSafe(config_setting_.layer_init_num_);
+-  uint plsize = input_points.size();
+-  for (uint i = 0; i < plsize; i++)
++  const size_t plsize = input_points.size();
++  for (size_t i = 0; i < plsize; i++)
+   {
+-    const pointWithVar p_v = input_points[i];
+-    float loc_xyz[3];
+-    for (int j = 0; j < 3; j++)
+-    {
+-      loc_xyz[j] = p_v.point_w[j] / voxel_size;
+-      if (loc_xyz[j] < 0) { loc_xyz[j] -= 1.0; }
+-    }
+-    VOXEL_LOCATION position((int64_t)loc_xyz[0], (int64_t)loc_xyz[1], (int64_t)loc_xyz[2]);
++    const pointWithVar &p_v = input_points[i];
++    float lx = static_cast<float>(p_v.point_w[0]) * inv_voxel;
++    float ly = static_cast<float>(p_v.point_w[1]) * inv_voxel;
++    float lz = static_cast<float>(p_v.point_w[2]) * inv_voxel;
++    if (lx < 0.0f) lx -= 1.0f;
++    if (ly < 0.0f) ly -= 1.0f;
++    if (lz < 0.0f) lz -= 1.0f;
++    const VOXEL_LOCATION position(static_cast<int64_t>(lx), static_cast<int64_t>(ly), static_cast<int64_t>(lz));
+     auto iter = voxel_map_.find(position);
+     if (iter != voxel_map_.end())
+     {
+-      voxel_map_[position]->UpdateOctoTree(p_v);
+-      if (config_setting_.lru_enabled)
+-        lru_order_.splice(lru_order_.begin(), lru_order_, lru_index_.at(position));
++      VoxelOctoTree *octo = iter->second;
++      octo->UpdateOctoTree(p_v);
++      if (lru_en)
++      {
++        lru_order_.splice(lru_order_.begin(), lru_order_, octo->lru_it_);
++      }
+     }
+     else
+     {
+       VoxelOctoTree *octo_tree = new VoxelOctoTree(max_layer, 0, layer_init_num[0], max_points_num, planer_threshold);
+-      voxel_map_[position] = octo_tree;
+-      if (config_setting_.lru_enabled)
++      if (lru_en)
+       {
+         lru_order_.push_front(position);
+-        lru_index_[position] = lru_order_.begin();
++        octo_tree->lru_it_ = lru_order_.begin();
+       }
+-      voxel_map_[position]->layer_init_num_ = layer_init_num;
+-      voxel_map_[position]->quater_length_ = voxel_size / 4;
+-      voxel_map_[position]->voxel_center_[0] = (0.5 + position.x) * voxel_size;
+-      voxel_map_[position]->voxel_center_[1] = (0.5 + position.y) * voxel_size;
+-      voxel_map_[position]->voxel_center_[2] = (0.5 + position.z) * voxel_size;
+-      voxel_map_[position]->UpdateOctoTree(p_v);
++      octo_tree->layer_init_num_ = layer_init_num;
++      octo_tree->quater_length_ = voxel_size * 0.25f;
++      octo_tree->voxel_center_[0] = (0.5 + position.x) * voxel_size;
++      octo_tree->voxel_center_[1] = (0.5 + position.y) * voxel_size;
++      octo_tree->voxel_center_[2] = (0.5 + position.z) * voxel_size;
++      octo_tree->UpdateOctoTree(p_v);
++      voxel_map_.emplace(position, octo_tree);
+     }
+   }
+   map_roots_before_ = map_roots_after_ = voxel_map_.size();
+@@ -688,125 +690,120 @@
+   map_cleanup_ms_ = 0;
+ }
+ 
+-void VoxelMapManager::BuildResidualListOMP(std::vector<pointWithVar> &pv_list, std::vector<PointToPlane> &ptpl_list)
++void VoxelMapManager::BuildResidualListOMP(std::vector<pointWithVar> &pv_list, std::vector<PointToPlane> & /*ptpl_list*/)
+ {
+-  int max_layer = config_setting_.max_layer_;
+-  double voxel_size = config_setting_.max_voxel_size_;
+-  double sigma_num = config_setting_.sigma_num_;
+-  std::mutex mylock;
+-  ptpl_list.clear();
+-  all_ptpl_list_.resize(pv_list.size());
+-  useful_ptpl_.assign(pv_list.size(), false);
++  const double inv_voxel = 1.0 / config_setting_.max_voxel_size_;
++  const size_t n_pts = pv_list.size();
++  all_match_list_.resize(n_pts);
++  useful_ptpl_.assign(n_pts, 0);
+   #ifdef MP_EN
+     omp_set_num_threads(MP_PROC_NUM);
+-    #pragma omp parallel for
++    #pragma omp parallel for schedule(static)
+   #endif
+-  for (int i = 0; i < pv_list.size(); i++)
++  for (int i = 0; i < static_cast<int>(n_pts); i++)
+   {
+     pointWithVar &pv = pv_list[i];
+     float loc_xyz[3];
+     for (int j = 0; j < 3; j++)
+     {
+-      loc_xyz[j] = pv.point_w[j] / voxel_size;
+-      if (loc_xyz[j] < 0) { loc_xyz[j] -= 1.0; }
++      loc_xyz[j] = static_cast<float>(pv.point_w[j] * inv_voxel);
++      if (loc_xyz[j] < 0.0f) { loc_xyz[j] -= 1.0f; }
+     }
+-    VOXEL_LOCATION position((int64_t)loc_xyz[0], (int64_t)loc_xyz[1], (int64_t)loc_xyz[2]);
++    const VOXEL_LOCATION position(static_cast<int64_t>(loc_xyz[0]), static_cast<int64_t>(loc_xyz[1]), static_cast<int64_t>(loc_xyz[2]));
+     auto iter = voxel_map_.find(position);
+     if (iter != voxel_map_.end())
+     {
+       VoxelOctoTree *current_octo = iter->second;
+-      PointToPlane single_ptpl;
++      ResidualMatch match;
+       bool is_sucess = false;
+-      double prob = 0;
+-      build_single_residual(pv, current_octo, 0, is_sucess, prob, single_ptpl);
++      double best_sigma_l = 0.0, best_d2 = 0.0, best_score = std::numeric_limits<double>::infinity();
++      build_single_residual(pv, current_octo, 0, is_sucess, best_sigma_l, best_d2, best_score, match);
+       if (!is_sucess)
+       {
+         VOXEL_LOCATION near_position = position;
+-        if (loc_xyz[0] > (current_octo->voxel_center_[0] + current_octo->quater_length_)) { near_position.x = near_position.x + 1; }
+-        else if (loc_xyz[0] < (current_octo->voxel_center_[0] - current_octo->quater_length_)) { near_position.x = near_position.x - 1; }
+-        if (loc_xyz[1] > (current_octo->voxel_center_[1] + current_octo->quater_length_)) { near_position.y = near_position.y + 1; }
+-        else if (loc_xyz[1] < (current_octo->voxel_center_[1] - current_octo->quater_length_)) { near_position.y = near_position.y - 1; }
+-        if (loc_xyz[2] > (current_octo->voxel_center_[2] + current_octo->quater_length_)) { near_position.z = near_position.z + 1; }
+-        else if (loc_xyz[2] < (current_octo->voxel_center_[2] - current_octo->quater_length_)) { near_position.z = near_position.z - 1; }
+-        auto iter_near = voxel_map_.find(near_position);
+-        if (iter_near != voxel_map_.end()) { build_single_residual(pv, iter_near->second, 0, is_sucess, prob, single_ptpl); }
++        if (loc_xyz[0] > (current_octo->voxel_center_[0] + current_octo->quater_length_)) { near_position.x += 1; }
++        else if (loc_xyz[0] < (current_octo->voxel_center_[0] - current_octo->quater_length_)) { near_position.x -= 1; }
++        if (loc_xyz[1] > (current_octo->voxel_center_[1] + current_octo->quater_length_)) { near_position.y += 1; }
++        else if (loc_xyz[1] < (current_octo->voxel_center_[1] - current_octo->quater_length_)) { near_position.y -= 1; }
++        if (loc_xyz[2] > (current_octo->voxel_center_[2] + current_octo->quater_length_)) { near_position.z += 1; }
++        else if (loc_xyz[2] < (current_octo->voxel_center_[2] - current_octo->quater_length_)) { near_position.z -= 1; }
++        if (!(near_position == position))
++        {
++          auto iter_near = voxel_map_.find(near_position);
++          if (iter_near != voxel_map_.end())
++          {
++            build_single_residual(pv, iter_near->second, 0, is_sucess, best_sigma_l, best_d2, best_score, match);
++          }
++        }
+       }
++      // Lock-free write to disjoint index [i] (useful_ptpl_ is uint8_t, not bit-packed bool!)
+       if (is_sucess)
+       {
+-        mylock.lock();
+-        useful_ptpl_[i] = true;
+-        all_ptpl_list_[i] = single_ptpl;
+-        mylock.unlock();
+-      }
+-      else
+-      {
+-        mylock.lock();
+-        useful_ptpl_[i] = false;
+-        mylock.unlock();
++        useful_ptpl_[i] = 1;
++        all_match_list_[i] = match;
+       }
+     }
+   }
+-  for (size_t i = 0; i < useful_ptpl_.size(); i++)
+-  {
+-    if (useful_ptpl_[i]) { ptpl_list.push_back(all_ptpl_list_[i]); }
+-  }
+ }
+ 
+ void VoxelMapManager::build_single_residual(pointWithVar &pv, const VoxelOctoTree *current_octo, const int current_layer, bool &is_sucess,
+-                                            double &prob, PointToPlane &single_ptpl)
++                                            double &best_sigma_l, double &best_d2, double &best_score, ResidualMatch &match)
+ {
+-  int max_layer = config_setting_.max_layer_;
+-  double sigma_num = config_setting_.sigma_num_;
++  const int max_layer = config_setting_.max_layer_;
++  const double sigma_num_sq = config_setting_.sigma_num_ * config_setting_.sigma_num_;
++  const Eigen::Vector3d &p_w = pv.point_w;
+ 
+-  double radius_k = 3;
+-  Eigen::Vector3d p_w = pv.point_w;
+   if (current_octo->plane_ptr_->is_plane_)
+   {
+-    VoxelPlane &plane = *current_octo->plane_ptr_;
+-    Eigen::Vector3d p_world_to_center = p_w - plane.center_;
+-    float dis_to_plane = fabs(plane.normal_(0) * p_w(0) + plane.normal_(1) * p_w(1) + plane.normal_(2) * p_w(2) + plane.d_);
+-    float dis_to_center = (plane.center_(0) - p_w(0)) * (plane.center_(0) - p_w(0)) + (plane.center_(1) - p_w(1)) * (plane.center_(1) - p_w(1)) +
+-                          (plane.center_(2) - p_w(2)) * (plane.center_(2) - p_w(2));
+-    float range_dis = sqrt(dis_to_center - dis_to_plane * dis_to_plane);
+-
+-    if (range_dis <= radius_k * plane.radius_)
+-    {
+-      Eigen::Matrix<double, 1, 6> J_nq;
+-      J_nq.block<1, 3>(0, 0) = p_w - plane.center_;
+-      J_nq.block<1, 3>(0, 3) = -plane.normal_;
+-      double sigma_l = J_nq * plane.plane_var_ * J_nq.transpose();
+-      sigma_l += plane.normal_.transpose() * pv.var * plane.normal_;
+-      if (dis_to_plane < sigma_num * sqrt(sigma_l))
+-      {
+-        is_sucess = true;
+-        double this_prob = 1.0 / (sqrt(sigma_l)) * exp(-0.5 * dis_to_plane * dis_to_plane / sigma_l);
+-        if (this_prob > prob)
++    const VoxelPlane &plane = *current_octo->plane_ptr_;
++    const double signed_dis = plane.normal_(0) * p_w(0) + plane.normal_(1) * p_w(1) + plane.normal_(2) * p_w(2) + plane.d_;
++    const double d2 = signed_dis * signed_dis;
++    const double dx = plane.center_(0) - p_w(0);
++    const double dy = plane.center_(1) - p_w(1);
++    const double dz = plane.center_(2) - p_w(2);
++    const double dis_to_center = dx * dx + dy * dy + dz * dz;
++    const double max_rad = 3.0 * static_cast<double>(plane.radius_);
++
++    if (dis_to_center - d2 <= max_rad * max_rad)
++    {
++      const Eigen::Vector3d p_to_c = p_w - plane.center_;
++      const Eigen::Vector3d neg_n = -plane.normal_;
++      const double sigma_l = symQuad6(p_to_c, neg_n, plane.plane_var_) + symQuad3(plane.normal_, pv.var);
++      if (d2 < sigma_num_sq * sigma_l)
++      {
++        if (!is_sucess)
+         {
+-          prob = this_prob;
++          is_sucess = true;
++          best_sigma_l = sigma_l;
++          best_d2 = d2;
+           pv.normal = plane.normal_;
+-          single_ptpl.body_cov_ = pv.body_var;
+-          single_ptpl.point_b_ = pv.point_b;
+-          single_ptpl.point_w_ = pv.point_w;
+-          single_ptpl.plane_var_ = plane.plane_var_;
+-          single_ptpl.normal_ = plane.normal_;
+-          single_ptpl.center_ = plane.center_;
+-          single_ptpl.d_ = plane.d_;
+-          single_ptpl.layer_ = current_layer;
+-          single_ptpl.dis_to_plane_ = plane.normal_(0) * p_w(0) + plane.normal_(1) * p_w(1) + plane.normal_(2) * p_w(2) + plane.d_;
++          match.plane_ptr_ = &plane;
++          match.layer_ = current_layer;
++          match.dis_to_plane_ = static_cast<float>(signed_dis);
++        }
++        else
++        {
++          // Maximizing (1/sqrt(sigma_l)) * exp(-0.5 * d2 / sigma_l) is strictly equivalent
++          // to minimizing log(sigma_l) + d2 / sigma_l (avoids log/exp on single-match points!).
++          if (!std::isfinite(best_score))
++          {
++            best_score = std::log(best_sigma_l) + best_d2 / best_sigma_l;
++          }
++          const double score = std::log(sigma_l) + d2 / sigma_l;
++          if (score < best_score)
++          {
++            best_score = score;
++            best_sigma_l = sigma_l;
++            best_d2 = d2;
++            pv.normal = plane.normal_;
++            match.plane_ptr_ = &plane;
++            match.layer_ = current_layer;
++            match.dis_to_plane_ = static_cast<float>(signed_dis);
++          }
+         }
+-        return;
+-      }
+-      else
+-      {
+-        // is_sucess = false;
+-        return;
+       }
+     }
+-    else
+-    {
+-      // is_sucess = false;
+-      return;
+-    }
++    return;
+   }
+   else
+   {
+@@ -816,14 +813,11 @@
+       {
+         if (current_octo->leaves_[leafnum] != nullptr)
+         {
+-
+-          VoxelOctoTree *leaf_octo = current_octo->leaves_[leafnum];
+-          build_single_residual(pv, leaf_octo, current_layer + 1, is_sucess, prob, single_ptpl);
++          build_single_residual(pv, current_octo->leaves_[leafnum], current_layer + 1, is_sucess,
++                                best_sigma_l, best_d2, best_score, match);
+         }
+       }
+-      return;
+     }
+-    else { return; }
+   }
+ }
+ 
+@@ -975,7 +969,6 @@
+       auto it = voxel_map_.find(key);
+       delete it->second;
+       voxel_map_.erase(it);
+-      lru_index_.erase(key);
+       lru_order_.pop_back();
+       ++map_visited_;
+       ++map_erased_;
+--- a/src/LIVMapper.cpp
++++ b/src/LIVMapper.cpp
+@@ -627,16 +627,21 @@
+   double t3 = omp_get_wtime();
+ 
+   // BuildVoxelMap has finished consuming the bootstrap cloud; reuse it as scratch.
+-  PointCloudXYZI::Ptr world_lidar = only_lio ? feats_down_world : std::make_shared<PointCloudXYZI>();
+-  transformLidar(_state.rot_end, _state.pos_end, feats_down_body, world_lidar);
+-  for (size_t i = 0; i < world_lidar->points.size(); i++) 
++  // Hoist loop-invariant rotation/covariance terms and fuse world transform!
++  const M3D R_ext = _state.rot_end * extR;
++  const M3D R_ext_T = R_ext.transpose();
++  const M3D rot_cov = _state.cov.block<3, 3>(0, 0);
++  const M3D t_cov = _state.cov.block<3, 3>(3, 3);
++  const size_t n_down = feats_down_body->points.size();
++  for (size_t i = 0; i < n_down; i++)
+   {
+-    voxelmap_manager->pv_list_[i].point_w << world_lidar->points[i].x, world_lidar->points[i].y, world_lidar->points[i].z;
+-    M3D point_crossmat = voxelmap_manager->cross_mat_list_[i];
+-    M3D var = voxelmap_manager->body_cov_list_[i];
+-    var = (_state.rot_end * extR) * var * (_state.rot_end * extR).transpose() +
+-          (-point_crossmat) * _state.cov.block<3, 3>(0, 0) * (-point_crossmat).transpose() + _state.cov.block<3, 3>(3, 3);
+-    voxelmap_manager->pv_list_[i].var = var;
++    const auto &fp = feats_down_body->points[i];
++    const V3D p_l(fp.x, fp.y, fp.z);
++    voxelmap_manager->pv_list_[i].point_w.noalias() = _state.rot_end * (extR * p_l + extT) + _state.pos_end;
++    const M3D &point_crossmat = voxelmap_manager->cross_mat_list_[i];
++    voxelmap_manager->pv_list_[i].var.noalias() =
++        R_ext * voxelmap_manager->body_cov_list_[i] * R_ext_T -
++        point_crossmat * rot_cov * point_crossmat + t_cov;
+   }
+   voxelmap_manager->UpdateVoxelMap(voxelmap_manager->pv_list_);
+   std::cout << "[ LIO ] Update Voxel Map" << std::endl;
+@@ -658,14 +663,7 @@
+     laserCloudWorld->resize(static_cast<pcl::uindex_t>(size), pcl::uindex_t{1});
+   }
+ 
+-  for (int i = 0; i < size; i++) 
+-  {
+-    RGBpointBodyToWorld(&laserCloudFullRes->points[i], &laserCloudWorld->points[i]);
+-  }
+-  if (!only_lio) *pcl_w_wait_pub = *laserCloudWorld;
+-
+-  // Deskewing returns LiDAR coordinates at scan end. Transform to the IMU/body
+-  // origin before publishing base_link; this same origin is used by odometry.
++  // Fused single-pass LiDAR->body->world transform (avoids computing extR*p+extT twice).
+   pcl::PointCloud<pcl::PointXYZI> local_body_cloud;
+   auto &body_cloud = only_lio ? lio_body_cloud_ : local_body_cloud;
+   body_cloud.points.clear();
+@@ -674,11 +672,19 @@
+   {
+     const auto &point_l = laserCloudFullRes->points[i];
+     const V3D point_i = extR * V3D(point_l.x, point_l.y, point_l.z) + extT;
+-    body_cloud[i].x = point_i.x();
+-    body_cloud[i].y = point_i.y();
+-    body_cloud[i].z = point_i.z();
++    body_cloud[i].x = static_cast<float>(point_i.x());
++    body_cloud[i].y = static_cast<float>(point_i.y());
++    body_cloud[i].z = static_cast<float>(point_i.z());
+     body_cloud[i].intensity = point_l.intensity;
++
++    const V3D point_w = _state.rot_end * point_i + _state.pos_end;
++    auto &pw_out = laserCloudWorld->points[i];
++    pw_out.x = static_cast<float>(point_w.x());
++    pw_out.y = static_cast<float>(point_w.y());
++    pw_out.z = static_cast<float>(point_w.z());
++    pw_out.intensity = point_l.intensity;
+   }
++  if (!only_lio) *pcl_w_wait_pub = *laserCloudWorld;
+   sensor_msgs::msg::PointCloud2 body_msg;
+   pcl::toROSMsg(body_cloud, body_msg);
+   body_msg.header.stamp = sec2Stamp(LidarMeasures.last_lio_update_time);

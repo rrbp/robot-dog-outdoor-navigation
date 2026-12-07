@@ -1,0 +1,21 @@
+{
+  "url": "https://github.com/HesaiTechnology/HesaiLidar_SDK_2.0",
+  "commit": "fbcd94a1efb7af0133f9512e14afdde85e5bc06b",
+  "download": "https://codeload.github.com/HesaiTechnology/HesaiLidar_SDK_2.0/zip/fbcd94a1efb7af0133f9512e14afdde85e5bc06b",
+  "vendor_baseline_commit": "95736b2967942c19ecc9afd702ccc3467be2c2a5",
+  "server_path": "third_party/hesai_sdk",
+  "changed_files": [
+    "CMakeLists.txt",
+    "tool/outdoor_decode.cc",
+    "libhesai/Lidar/lidar.h",
+    "driver/hesai_lidar_sdk.hpp"
+  ],
+  "note": "GitHub archive preserves upstream commit identity in provenance; local Git baseline records exact downloaded tree. Git history before upstream commit is not included.",
+  "patches": [
+    "patches/hesai_sdk.patch"
+  ],
+  "pcap_completeness_fix": "Return the parser-selection packet once at normal PCAP playback start. The offline entry additionally retains the final partial revolution.",
+  "patched_commit": "a7ac86ea6f88647ed43711de0305a00ca148f015",
+  "patch_scope": "Complete diff against vendor_baseline_commit; includes first PCAP packet retention and native packet classification fix",
+  "native_packet_classification_fix": "Native EE FF measurement header prevents accidental channel bytes at SOMEIP_OFFSET=21 from being classified as a CDDC fault; real fault header/length paths unchanged."
+}

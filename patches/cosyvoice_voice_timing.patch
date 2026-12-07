@@ -1,0 +1,146 @@
+--- a/cosyvoice/cli/model.py
++++ b/cosyvoice/cli/model.py
+@@ -14,6 +14,7 @@
+ # limitations under the License.
+ import os
+ import sys
++import logging
+ from typing import Generator
+ import torch
+ import numpy as np
+@@ -101,37 +102,69 @@
+         return {'min_shape': min_shape, 'opt_shape': opt_shape, 'max_shape': max_shape, 'input_names': input_names}
+ 
+     def llm_job(self, text, prompt_text, llm_prompt_speech_token, llm_embedding, uuid, cancel_event=None):
++        started = time.perf_counter()
++        text_pull_s, emitted_tokens = 0.0, 0
++        if isinstance(text, Generator):
++            source_text = text
++
++            def measured_text():
++                nonlocal text_pull_s
++                while True:
++                    pulling = time.perf_counter()
++                    try:
++                        piece = next(source_text)
++                    except StopIteration:
++                        return
++                    finally:
++                        # Includes waiting for text and the native frontend's tokenization.
++                        text_pull_s += time.perf_counter() - pulling
++                    yield piece
++
++            text = measured_text()
+         cur_silent_token_num, max_silent_token_num = 0, 5
+-        with self.llm_context, torch.cuda.amp.autocast(self.fp16 is True and hasattr(self.llm, 'vllm') is False):
+-            if isinstance(text, Generator):
+-                assert (self.__class__.__name__ != 'CosyVoiceModel') and not hasattr(self.llm, 'vllm'), 'streaming input text is only implemented for CosyVoice2/3 and do not support vllm!'
+-                token_generator = self.llm.inference_bistream(text=text,
+-                                                              prompt_text=prompt_text.to(self.device),
+-                                                              prompt_text_len=torch.tensor([prompt_text.shape[1]], dtype=torch.int32).to(self.device),
+-                                                              prompt_speech_token=llm_prompt_speech_token.to(self.device),
+-                                                              prompt_speech_token_len=torch.tensor([llm_prompt_speech_token.shape[1]], dtype=torch.int32).to(self.device),
+-                                                              embedding=llm_embedding.to(self.device),
+-                                                              cancel_event=cancel_event)
+-            else:
+-                token_generator = self.llm.inference(text=text.to(self.device),
+-                                                     text_len=torch.tensor([text.shape[1]], dtype=torch.int32).to(self.device),
+-                                                     prompt_text=prompt_text.to(self.device),
+-                                                     prompt_text_len=torch.tensor([prompt_text.shape[1]], dtype=torch.int32).to(self.device),
+-                                                     prompt_speech_token=llm_prompt_speech_token.to(self.device),
+-                                                     prompt_speech_token_len=torch.tensor([llm_prompt_speech_token.shape[1]], dtype=torch.int32).to(self.device),
+-                                                     embedding=llm_embedding.to(self.device),
+-                                                     uuid=uuid)
+-            for i in token_generator:
+-                if cancel_event is not None and cancel_event.is_set():
+-                    break
+-                if i in self.silent_tokens:
+-                    cur_silent_token_num += 1
+-                    if cur_silent_token_num > max_silent_token_num:
+-                        continue
++        try:
++            with self.llm_context, torch.cuda.amp.autocast(self.fp16 is True and hasattr(self.llm, 'vllm') is False):
++                if isinstance(text, Generator):
++                    assert (self.__class__.__name__ != 'CosyVoiceModel') and not hasattr(self.llm, 'vllm'), 'streaming input text is only implemented for CosyVoice2/3 and do not support vllm!'
++                    token_generator = self.llm.inference_bistream(text=text,
++                                                                  prompt_text=prompt_text.to(self.device),
++                                                                  prompt_text_len=torch.tensor([prompt_text.shape[1]], dtype=torch.int32).to(self.device),
++                                                                  prompt_speech_token=llm_prompt_speech_token.to(self.device),
++                                                                  prompt_speech_token_len=torch.tensor([llm_prompt_speech_token.shape[1]], dtype=torch.int32).to(self.device),
++                                                                  embedding=llm_embedding.to(self.device),
++                                                                  cancel_event=cancel_event)
+                 else:
+-                    cur_silent_token_num = 0
+-                self.tts_speech_token_dict[uuid].append(i)
+-        self.llm_end_dict[uuid] = True
++                    token_generator = self.llm.inference(text=text.to(self.device),
++                                                         text_len=torch.tensor([text.shape[1]], dtype=torch.int32).to(self.device),
++                                                         prompt_text=prompt_text.to(self.device),
++                                                         prompt_text_len=torch.tensor([prompt_text.shape[1]], dtype=torch.int32).to(self.device),
++                                                         prompt_speech_token=llm_prompt_speech_token.to(self.device),
++                                                         prompt_speech_token_len=torch.tensor([llm_prompt_speech_token.shape[1]], dtype=torch.int32).to(self.device),
++                                                         embedding=llm_embedding.to(self.device),
++                                                         uuid=uuid)
++                for i in token_generator:
++                    if cancel_event is not None and cancel_event.is_set():
++                        break
++                    if i in self.silent_tokens:
++                        cur_silent_token_num += 1
++                        if cur_silent_token_num > max_silent_token_num:
++                            continue
++                    else:
++                        cur_silent_token_num = 0
++                    if emitted_tokens == 0:
++                        logging.info('TTS_STAGE uuid=%s first_speech_token_ms=%.1f',
++                                     uuid, (time.perf_counter() - started) * 1000)
++                    emitted_tokens += 1
++                    self.tts_speech_token_dict[uuid].append(i)
++            self.llm_end_dict[uuid] = True
++        finally:
++            wall_ms = (time.perf_counter() - started) * 1000
++            logging.info('TTS_STAGE uuid=%s llm_wall_ms=%.1f text_pull_ms=%.1f '
++                         'llm_excluding_text_pull_ms=%.1f emitted_tokens=%d ended=%s cancelled=%s',
++                         uuid, wall_ms, text_pull_s * 1000, wall_ms - text_pull_s * 1000,
++                         emitted_tokens, self.llm_end_dict[uuid],
++                         cancel_event is not None and cancel_event.is_set())
++
+ 
+     def vc_job(self, source_speech_token, uuid):
+         self.tts_speech_token_dict[uuid] = source_speech_token.flatten().tolist()
+@@ -466,7 +499,10 @@
+         self.silent_tokens = [1, 2, 28, 29, 55, 248, 494, 2241, 2242, 2322, 2323]
+ 
+     def token2wav(self, token, prompt_token, prompt_feat, embedding, token_offset, uuid, stream=False, finalize=False, speed=1.0):
++        started = time.perf_counter()
++        flow_start, flow_end, hift_start, hift_end = [torch.cuda.Event(enable_timing=True) for _ in range(4)]
+         with torch.cuda.amp.autocast(self.fp16):
++            flow_start.record()
+             tts_mel, _ = self.flow.inference(token=token.to(self.device, dtype=torch.int32),
+                                              token_len=torch.tensor([token.shape[1]], dtype=torch.int32).to(self.device),
+                                              prompt_token=prompt_token.to(self.device),
+@@ -476,6 +512,7 @@
+                                              embedding=embedding.to(self.device),
+                                              streaming=stream,
+                                              finalize=finalize)
++            flow_end.record()
+             tts_mel = tts_mel[:, :, token_offset * self.flow.token_mel_ratio:]
+             # append mel cache
+             if self.hift_cache_dict[uuid] is not None:
+@@ -487,7 +524,17 @@
+             if speed != 1.0:
+                 assert token_offset == 0 and finalize is True, 'speed change only support non-stream inference mode'
+                 tts_mel = F.interpolate(tts_mel, size=int(tts_mel.shape[2] / speed), mode='linear')
++            hift_start.record()
+             tts_speech, _ = self.hift.inference(speech_feat=tts_mel, finalize=finalize)
++            hift_end.record()
+             tts_speech = tts_speech[:, self.hift_cache_dict[uuid]['speech_offset']:]
+             self.hift_cache_dict[uuid]['speech_offset'] += tts_speech.shape[1]
++        # Wait only at the chunk-output boundary, which the following .cpu() already requires.
++        # Do not synchronize between Flow/HiFT or block the separate speech-LM CUDA stream.
++        hift_end.synchronize()
++        logging.info('TTS_STAGE uuid=%s token_offset=%d input_tokens=%d finalize=%s fp16=%s '
++                     'flow_cuda_ms=%.1f hift_cuda_ms=%.1f acoustic_wall_ms=%.1f samples=%d',
++                     uuid, token_offset, token.shape[1], finalize, self.fp16,
++                     flow_start.elapsed_time(flow_end), hift_start.elapsed_time(hift_end),
++                     (time.perf_counter() - started) * 1000, tts_speech.shape[1])
+         return tts_speech

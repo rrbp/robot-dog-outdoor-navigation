@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>480 / 300 · 手动粗对齐与图像对照</title>
+<style>
+:root{font-family:system-ui,"Microsoft YaHei",sans-serif;color:#20313c;background:#f1f4f6;font-size:14px;--ref:#1676b8;--query:#d36a24;--border:#d7e0e6}
+*{box-sizing:border-box}body{margin:0}header{background:#172c39;color:#fff;padding:18px 24px}h1{font-size:23px;margin:0 0 6px;letter-spacing:.02em}header p{margin:0;color:#c6d8e3;line-height:1.65}main{padding:16px 20px;max-width:1720px;margin:auto}.notice{padding:11px 15px;background:#fff5df;border:1px solid #e9cc85;border-radius:8px;line-height:1.65;margin-bottom:14px}.workspace{display:grid;grid-template-columns:315px minmax(0,1fr);gap:14px}.panel{background:#fff;border:1px solid var(--border);border-radius:10px;padding:15px}h2{font-size:16px;margin:0 0 13px}h3{font-size:14px;margin:15px 0 8px}p{line-height:1.6}.muted{font-size:12px;color:#697b87;line-height:1.65}.badge{display:inline-block;border:1px solid #acbdc8;border-radius:4px;padding:2px 7px;font-size:12px}.ref{color:var(--ref)}.query{color:var(--query)}button,select,input{font:inherit}button,select{border:1px solid #b9c8d2;border-radius:5px;background:#fff;color:#263f50;padding:7px 10px}button{cursor:pointer}button:hover{background:#eaf1f5}button.primary{background:#176f9b;color:#fff;border-color:#176f9b}button.primary:hover{background:#145c80}button:disabled{opacity:.4;cursor:default}.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.row>*{min-width:0}.full{width:100%}.control{display:grid;grid-template-columns:36px 1fr 80px;align-items:center;gap:7px;margin:12px 0}.control input[type=number]{width:80px;border:1px solid #b9c8d2;border-radius:4px;padding:5px}.control input[type=range]{min-width:0;width:100%}input[type=range]{accent-color:#176f9b}.rule{height:1px;background:var(--border);margin:14px 0}.equation{font-family:ui-monospace,monospace;background:#f4f7f9;border-radius:5px;padding:9px;font-size:12px;line-height:1.8;white-space:pre-line}.chart-panel{padding:0;overflow:hidden;position:relative}.chartbar{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:11px 14px;border-bottom:1px solid var(--border)}.chartbar select{padding:5px}#plot{width:100%;height:520px;display:block;touch-action:none}#chartHelp{padding:7px 14px 10px}.stats{display:flex;gap:15px;flex-wrap:wrap;padding:11px 14px;background:#eef4f7;border-top:1px solid var(--border);min-height:47px}.stats strong{font-variant-numeric:tabular-nums}.photos{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}.photo-title{display:flex;justify-content:space-between;align-items:center;gap:10px}.photo-title h2{margin:0}.node-select{display:grid;grid-template-columns:36px minmax(80px,1fr) 36px;gap:6px;margin:12px 0 6px}.node-select select{width:100%}.timeline{width:100%;margin-bottom:9px}.photo{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;background:#15242d;border-radius:6px}.meta{font-family:ui-monospace,monospace;white-space:pre-line;font-size:12px;line-height:1.85;margin-top:9px}.bottom{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}table{width:100%;border-collapse:collapse;font-size:12px}th,td{text-align:left;padding:8px 6px;border-bottom:1px solid #e6edf1}tbody tr{cursor:pointer}tbody tr:hover{background:#edf5fa}.status{line-height:1.65;color:#325a72;font-size:12px;margin-top:8px}details summary{cursor:pointer;font-weight:600}details p{margin-bottom:0}#anchorStatus{white-space:pre-line}footer{padding:18px 0 5px;font-size:12px;color:#6d7f8c;line-height:1.7}code{overflow-wrap:anywhere}#provenance{white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;max-height:250px;overflow:auto}.small{font-size:12px}label{cursor:pointer}@media(max-width:1000px){.workspace{grid-template-columns:270px minmax(0,1fr)}#plot{height:480px}.control{grid-template-columns:30px 1fr 72px}.control input[type=number]{width:72px}}@media(max-width:760px){main{padding:10px}.workspace,.photos,.bottom{grid-template-columns:1fr}.controls{order:2}header{padding:15px}h1{font-size:20px}#plot{height:420px}.photo{max-height:430px}}
+</style>
+</head>
+<body>
+<header><h1>两条路径，一个待确认的空间关系</h1><p>480 s 固定参考地图 · 300 s 本次定位实验的纯 LIO 轨迹 · 手动粗对齐 / 实拍图像对照</p></header>
+<main>
+<div class="notice"><strong>这不是定位结果或真值。</strong> 本次 RTAB 接受匹配为 0。下面只改变浏览器中的预览坐标，不改数据库、不提供定位先验。480 s 顺时针、300 s 逆时针行走：<strong>同一地点朝向相反是合理现象</strong>，不能仅因图像不同判错。</div>
+<div class="workspace">
+<aside class="panel controls">
+<h2>1 · 设置手动变换</h2>
+<span id="alignmentState" class="badge">尚未对齐 · 两个独立坐标系</span>
+<p class="muted">先在两条路径上各选一个可能相同的位置，再用单点或双点锚定；也可从零变换开始手动平移与旋转。不存在自动“正确答案”。</p>
+<button id="enable" class="primary full">进入手动预览（从零变换开始）</button>
+<div class="control"><label for="yaw">yaw</label><input id="yawSlider" type="range" min="-180" max="180" step="0.1" value="0"><input id="yaw" type="number" step="0.1" value="0" aria-label="水平旋转角度"></div>
+<div class="control"><label for="tx">X / m</label><input id="txSlider" type="range" min="-200" max="200" step="0.1" value="0"><input id="tx" type="number" step="0.1" value="0" aria-label="X平移米"></div>
+<div class="control"><label for="ty">Y / m</label><input id="tySlider" type="range" min="-200" max="200" step="0.1" value="0"><input id="ty" type="number" step="0.1" value="0" aria-label="Y平移米"></div>
+<div class="control"><label for="tz">Z / m</label><input id="tzSlider" type="range" min="-10" max="10" step="0.01" value="0"><input id="tz" type="number" step="0.01" value="0" aria-label="独立Z平移米"></div>
+<div class="equation">p_preview = Rz(yaw) · p_odom + [X,Y,Z]
+单位：米 / 度。绕 odom 原点旋转。
+不允许缩放、镜像或改变 roll / pitch。</div>
+<h3>可选：按人工对应点辅助</h3>
+<button id="oneAnchor" class="full">让当前两点 XY 重合（不改 yaw / Z）</button>
+<div class="row" style="margin-top:7px"><button id="anchorA">记录对应点 A</button><button id="anchorB" disabled>以当前点为 B 求 yaw</button></div>
+<div id="anchorStatus" class="status">A / B 在两条路径上均须相隔至少 1 m；用固定地标确认对应，不能只凭最近距离。间隔越小，位置选取偏差对 yaw 的影响越大。</div>
+<div class="rule"></div>
+<div class="row"><button id="save" disabled>导出变换 JSON</button><button id="import">导入 JSON</button><input id="file" type="file" accept=".json,application/json" hidden></div>
+<button id="reset" class="full" style="margin-top:7px">清除预览，回到独立坐标</button>
+<div id="fileStatus" class="status">变换只存在本页内存中；需要保留请导出。</div>
+</aside>
+<section class="panel chart-panel">
+<div class="chartbar"><div><strong class="ref">● 480 参考</strong>　<strong class="query">● 300 查询</strong></div><div class="row"><select id="selectTarget" aria-label="选择哪条路径"><option value="both">选择任一路径</option><option value="reference">只选 480</option><option value="query">只选 300</option></select><select id="pointerMode" aria-label="鼠标模式"><option value="select">点击选择节点</option><option value="drag">拖动查询路径</option><option value="pan">平移视图</option></select><button id="fit">适应视图</button></div></div>
+<canvas id="plot" aria-label="参考与查询轨迹俯视图"></canvas>
+<div id="chartHelp" class="muted">未对齐：左右两幅图的坐标独立。点击圆点选图；滚轮缩放 / Shift + 拖动平移（共同预览时）。小箭头表示采集前进次序。</div>
+<div class="stats"><span id="distance"><strong>两坐标系尚未关联</strong> · 不计算跨图距离</span><span id="headingDelta"></span></div>
+<div class="chartbar"><label>选中点的粗箭头：<select id="headingMode"><option value="camera">相机视线（光轴 +Z 的水平投影）</option><option value="body">机身前向（base_link +X 的水平投影）</option></select></label><span class="muted">朝向差是取向差，不是识别正确性</span></div>
+</section>
+</div>
+<div class="photos">
+<section class="panel"><div class="photo-title"><h2 class="ref">2 · 480 s 参考照片</h2><span id="refCount" class="badge"></span></div><div class="node-select"><button id="refPrev" aria-label="前一个参考节点">‹</button><select id="refSelect"></select><button id="refNext" aria-label="后一个参考节点">›</button></div><input id="refTime" class="timeline" type="range" min="0" step="1" value="0" aria-label="参考时间选择"><a id="refLink" target="_blank"><img id="refImage" class="photo" alt="所选参考节点实拍RGB"></a><div id="refMeta" class="meta"></div></section>
+<section class="panel"><div class="photo-title"><h2 class="query">3 · 300 s 查询照片</h2><span id="queryCount" class="badge"></span></div><div class="node-select"><button id="queryPrev" aria-label="前一个查询节点">‹</button><select id="querySelect"></select><button id="queryNext" aria-label="后一个查询节点">›</button></div><input id="queryTime" class="timeline" type="range" min="0" step="1" value="0" aria-label="查询时间选择"><a id="queryLink" target="_blank"><img id="queryImage" class="photo" alt="所选查询时刻实拍RGB"></a><div id="queryMeta" class="meta"></div></section>
+</div>
+<div class="bottom">
+<section class="panel"><h2>4 · 当前查询点附近的参考节点</h2><p class="muted">按手动变换后的<strong>机身 IMU 原点 XY 距离</strong>排序；只辅助选图，不是视觉匹配或几何验证。角度采用上面选中的箭头定义。点击一行切换参考照片。</p><table><thead><tr><th>参考节点</th><th>时间 / s</th><th>XY / m</th><th>ΔZ / m</th><th>朝向差</th></tr></thead><tbody id="nearest"></tbody></table></section>
+<section class="panel"><h2>使用顺序与证据边界</h2><ol style="padding-left:20px;line-height:1.85"><li>先观察两条轨迹的转弯结构；不要默认两次启动原点相同。</li><li>用照片中的固定路口、门、围栏转角等，选一对或两对可能的共同位置；反向行走时，查看附近前后几秒照片。</li><li>手动粗对齐后，用附近节点列表逐段比较，而不是仅看两条线重合。</li><li>选中的图像距离小，不代表两张图有重叠视野；约 180° 朝向差可能让前向相机几乎看不到相同内容。</li></ol><details><summary>坐标、时间与相机来源</summary><p id="sources" class="muted"></p><pre id="provenance"></pre></details></section>
+</div>
+<footer>全部操作仅在本地页面。导出的 JSON 是人工诊断结果，不是 RTAB 的 map→odom，不会写回参考图或工作数据库。查询来自本次纯 LIO 与实际回放 RGB；参考使用 480 s 冻结图的优化节点。</footer>
+</main>
+<script id="alignmentData" type="application/json">__ALIGNMENT_DATA__</script>
+<script>
+const DATA = JSON.parse(document.getElementById('alignmentData').textContent);
+const R = DATA.reference_nodes, Q = DATA.query_nodes;
+const $ = id => document.getElementById(id);
+const RAD = Math.PI / 180, DEG = 180 / Math.PI;
+const state = {aligned:false, tx:0, ty:0, tz:0, yaw:0, ref:0, query:0, anchor:null, solvedAnchors:null};
+let view = {x:0,y:0,scale:1}, hits = [], drag = null, width = 0, height = 0;
+const canvas = $('plot'), ctx = canvas.getContext('2d');
+const fmt = (v,n=2) => Number(v).toFixed(n);
+const wrap = d => ((d + 180) % 360 + 360) % 360 - 180;
+const transform = p => {const c=Math.cos(state.yaw*RAD),s=Math.sin(state.yaw*RAD);return [c*p[0]-s*p[1]+state.tx,s*p[0]+c*p[1]+state.ty,p[2]+state.tz];};
+
+// Quaternion order is x,y,z,w. Rotate a physical unit vector, not Euler angles.
+function heading(node, side) {
+  const m = DATA[side].base_from_camera;
+  const v = $('headingMode').value === 'camera' ? [m[0][2],m[1][2],m[2][2]] : [1,0,0];
+  const [x,y,z,w] = node.quaternion, [vx,vy,vz] = v;
+  const tx=2*(y*vz-z*vy),ty=2*(z*vx-x*vz),tz=2*(x*vy-y*vx);
+  const angle=Math.atan2(vy+w*ty+z*tx-x*tz,vx+w*tx+y*tz-z*ty)*DEG;
+  return wrap(angle+(side==='query' && state.aligned ? state.yaw : 0));
+}
+function bounds(points, rect) {
+  const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]);
+  const loX=Math.min(...xs),hiX=Math.max(...xs),loY=Math.min(...ys),hiY=Math.max(...ys);
+  return {x:(loX+hiX)/2,y:(loY+hiY)/2,scale:Math.min((rect.w-70)/(hiX-loX+8),(rect.h-80)/(hiY-loY+8))};
+}
+function fit() {
+  view=bounds([...R.map(n=>n.position),...DATA.query_trajectory.map(p=>transform(p.slice(1,4)))],{w:width,h:height});
+  draw();
+}
+function draw() {
+  ctx.clearRect(0,0,width,height);ctx.fillStyle='#fbfdfe';ctx.fillRect(0,0,width,height);hits=[];
+  const areas = state.aligned ? [{x:0,y:0,w:width,h:height,view,sides:['reference','query']}]
+    : [{x:0,y:0,w:width/2,h:height,sides:['reference']},{x:width/2,y:0,w:width/2,h:height,sides:['query']}];
+  for (const area of areas) {
+    const points=area.sides[0]==='reference'?R.map(n=>n.position):DATA.query_trajectory.map(p=>p.slice(1,4));
+    const v=state.aligned?area.view:bounds(points,area);
+    const screen=p=>[area.x+area.w/2+(p[0]-v.x)*v.scale,area.y+area.h/2-(p[1]-v.y)*v.scale];
+    ctx.save();ctx.beginPath();ctx.rect(area.x,area.y,area.w,area.h);ctx.clip();
+    // Grid labels are metres in the displayed native or manually previewed frame.
+    const rawStep=70/v.scale,power=10**Math.floor(Math.log10(rawStep)),scaled=rawStep/power;
+    const step=(scaled<2?2:scaled<5?5:10)*power;
+    const xmin=v.x-area.w/(2*v.scale),xmax=v.x+area.w/(2*v.scale),ymin=v.y-area.h/(2*v.scale),ymax=v.y+area.h/(2*v.scale);
+    ctx.lineWidth=1;ctx.strokeStyle='#e2e9ee';ctx.font='11px system-ui';ctx.fillStyle='#8495a1';
+    for(let x=Math.ceil(xmin/step)*step;x<=xmax;x+=step){const [px]=screen([x,0]);ctx.beginPath();ctx.moveTo(px,0);ctx.lineTo(px,height);ctx.stroke();ctx.fillText(fmt(x,step<1?1:0),px+3,height-8);}
+    for(let y=Math.ceil(ymin/step)*step;y<=ymax;y+=step){const [,py]=screen([0,y]);ctx.beginPath();ctx.moveTo(area.x,py);ctx.lineTo(area.x+area.w,py);ctx.stroke();ctx.fillText(fmt(y,step<1?1:0),area.x+5,py-4);}
+    for (const side of area.sides) {
+      const isQ=side==='query',nodes=isQ?Q:R,color=isQ?'#d36a24':'#1676b8';
+      const place=p=>isQ&&state.aligned?transform(p):p;
+      const trail=isQ?DATA.query_trajectory.map(p=>place(p.slice(1,4))):R.map(n=>n.position);
+      ctx.strokeStyle=color;ctx.lineWidth=2;ctx.globalAlpha=.65;ctx.beginPath();
+      trail.forEach((p,i)=>{const [x,y]=screen(p);i?ctx.lineTo(x,y):ctx.moveTo(x,y);});ctx.stroke();ctx.globalAlpha=1;
+      // Thin chevrons follow acquisition order, independently of body/camera orientation.
+      for(let i=12;i<trail.length;i+=Math.max(15,Math.floor(trail.length/22))){const [x,y]=screen(trail[i]),[px,py]=screen(trail[i-4]);const a=Math.atan2(y-py,x-px);ctx.beginPath();ctx.moveTo(x-6*Math.cos(a-.5),y-6*Math.sin(a-.5));ctx.lineTo(x,y);ctx.lineTo(x-6*Math.cos(a+.5),y-6*Math.sin(a+.5));ctx.stroke();}
+      nodes.forEach((n,i)=>{const [x,y]=screen(place(n.position));hits.push({x,y,side,index:i});ctx.fillStyle=color;ctx.globalAlpha=.55;ctx.beginPath();ctx.arc(x,y,2.2,0,2*Math.PI);ctx.fill();});ctx.globalAlpha=1;
+      const first=screen(place(nodes[0].position));ctx.fillStyle=color;ctx.fillRect(first[0]-5,first[1]-5,10,10);ctx.font='bold 11px system-ui';ctx.fillText(isQ?'300 START':'480 START',first[0]+8,first[1]-7);
+      const selected=nodes[isQ?state.query:state.ref],p=screen(place(selected.position)),a=heading(selected,side)*RAD;
+      ctx.fillStyle='#fff';ctx.strokeStyle=color;ctx.lineWidth=3;ctx.beginPath();ctx.arc(p[0],p[1],7,0,Math.PI*2);ctx.fill();ctx.stroke();
+      const end=[p[0]+32*Math.cos(a),p[1]-32*Math.sin(a)];ctx.beginPath();ctx.moveTo(...p);ctx.lineTo(...end);ctx.lineTo(end[0]-10*Math.cos(a-.4),end[1]+10*Math.sin(a-.4));ctx.moveTo(...end);ctx.lineTo(end[0]-10*Math.cos(a+.4),end[1]+10*Math.sin(a+.4));ctx.stroke();
+      ctx.font='bold 12px system-ui';ctx.fillStyle=color;ctx.fillText(`${isQ?'Q':'R'} ${selected.id}`,p[0]+10,p[1]+18);
+    }
+    ctx.fillStyle='#fafdfff0';ctx.fillRect(area.x+8,8,Math.min(area.w-16,430),28);ctx.fillStyle='#486474';ctx.font='12px system-ui';
+    ctx.fillText(state.aligned?'人工预览共同坐标 / m · 非 RTAB 定位':area.sides[0]==='reference'?'480：冻结 map / m（固定）':'300：本次 odom / m（独立原点）',area.x+16,27);
+    ctx.restore();
+  }
+  if(!state.aligned){ctx.strokeStyle='#a9bdca';ctx.setLineDash([5,5]);ctx.beginPath();ctx.moveTo(width/2,0);ctx.lineTo(width/2,height);ctx.stroke();ctx.setLineDash([]);}
+}
+function update() {
+  $('alignmentState').textContent=state.aligned?'人工预览已启用 · 不是定位结果':'尚未对齐 · 两个独立坐标系';
+  $('enable').disabled=state.aligned;
+  $('save').disabled=!state.aligned;
+  // A direction cannot be inferred from coincident/nearby anchor points.
+  if(state.anchor){const ra=R[state.anchor.ref].position,qa=Q[state.anchor.query].position,rb=R[state.ref].position,qb=Q[state.query].position;$('anchorB').disabled=Math.hypot(rb[0]-ra[0],rb[1]-ra[1])<1||Math.hypot(qb[0]-qa[0],qb[1]-qa[1])<1;}
+  for(const key of ['yaw','tx','ty','tz']){$(key).value=fmt(state[key],key==='tz'?3:2);const slider=$(key+'Slider');if(key!=='yaw'){slider.min=Math.min(Number(slider.min),state[key]-10);slider.max=Math.max(Number(slider.max),state[key]+10);}slider.value=state[key];}
+  for(const [side,nodes,index,prefix] of [['reference',R,state.ref,'ref'],['query',Q,state.query,'query']]){
+    const n=nodes[index],p=side==='query'&&state.aligned?transform(n.position):n.position;
+    $(prefix+'Select').value=index;$(prefix+'Time').value=index;$(prefix+'Image').src=n.image;$(prefix+'Link').href=n.image;
+    const timeName=side==='reference'?'节点扫描锚点':'RGB header / 插值位姿时刻';
+    const headName=$('headingMode').value==='camera'?'相机光轴 +Z 水平投影':'机身 +X 水平投影';
+    let lines=[`ID ${n.id}  ·  ${side==='reference'?'相对首参考节点':'相对首 LIO'} t = ${fmt(n.elapsed_s,3)} s`,`${timeName}: ${fmt(n.stamp,9)} s`,`${side==='query'&&state.aligned?'人工 preview':DATA[side].frame} 的 IMU 原点 XYZ / m: ${p.map(x=>fmt(x,3)).join(', ')}`,`${headName}: ${fmt(heading(n,side),1)}°`];
+    if(side==='query'){lines.push(`原始 odom XYZ / m: ${n.position.map(x=>fmt(x,3)).join(', ')}`);if(n.pose_bracket_s!==undefined)lines.push(`LIO 插值包围采样时刻 / s: ${JSON.stringify(n.pose_bracket_s)}`);if(n.pose_bracket_span_s!==undefined)lines.push(`包围两次 LIO 采样的间隔: ${fmt(n.pose_bracket_span_s,6)} s`);if(n.nearest_baseline_info_offset_s!==undefined)lines.push(`最近 RTAB 观测时刻 − 此 RGB 时刻: ${fmt(n.nearest_baseline_info_offset_s,3)} s（本图不一定被 RTAB 处理）`);}
+    $(prefix+'Meta').textContent=lines.join('\n');
+  }
+  const q=Q[state.query],r=R[state.ref],p=transform(q.position);
+  const delta=wrap(heading(q,'query')-heading(r,'reference'));
+  if(state.aligned){const d=p.map((x,i)=>x-r.position[i]);$('distance').innerHTML=`选中两点：XY <strong>${fmt(Math.hypot(d[0],d[1]))} m</strong> · XYZ <strong>${fmt(Math.hypot(...d))} m</strong> · ΔZ ${fmt(d[2])} m`;$('headingDelta').textContent=`选定朝向差：${fmt(Math.abs(delta),1)}°（Q−R ${fmt(delta,1)}°）`;
+    $('nearest').innerHTML=R.map((n,i)=>({n,i,d:Math.hypot(p[0]-n.position[0],p[1]-n.position[1])})).sort((a,b)=>a.d-b.d).slice(0,6).map(({n,i,d})=>`<tr data-index="${i}"><td>${n.id}${i===state.ref?' ●':''}</td><td>${fmt(n.elapsed_s,1)}</td><td>${fmt(d)}</td><td>${fmt(p[2]-n.position[2])}</td><td>${fmt(Math.abs(wrap(heading(q,'query')-heading(n,'reference'))),1)}°</td></tr>`).join('');
+  }else{$('distance').innerHTML='<strong>两坐标系尚未关联</strong> · 不计算跨图距离';$('headingDelta').textContent='';$('nearest').innerHTML='<tr><td colspan="5">先明确启用人工预览或设置对应点，再显示位置邻近关系。</td></tr>';}
+  draw();
+}
+
+for(const [prefix,nodes] of [['ref',R],['query',Q]]){
+  $(prefix+'Select').innerHTML=nodes.map((n,i)=>`<option value="${i}">${n.id} · ${fmt(n.elapsed_s,1)} s</option>`).join('');
+  $(prefix+'Time').max=nodes.length-1;$(prefix+'Count').textContent=`${nodes.length} 张实拍`;
+  $(prefix+'Select').onchange=e=>{state[prefix]=Number(e.target.value);update();};$(prefix+'Time').oninput=e=>{state[prefix]=Number(e.target.value);update();};
+  $(prefix+'Prev').onclick=()=>{state[prefix]=Math.max(0,state[prefix]-1);update();};$(prefix+'Next').onclick=()=>{state[prefix]=Math.min(nodes.length-1,state[prefix]+1);update();};
+}
+for(const key of ['yaw','tx','ty','tz'])for(const suffix of ['','Slider'])$(key+suffix).oninput=e=>{state[key]=Number(e.target.value);if(key==='yaw')state.yaw=wrap(state.yaw);const was=state.aligned;state.aligned=true;if(!was)fit();update();};
+$('enable').onclick=()=>{state.aligned=true;fit();update();};
+$('fit').onclick=fit;
+$('headingMode').onchange=update;
+$('oneAnchor').onclick=()=>{const r=R[state.ref].position,q=Q[state.query].position,c=Math.cos(state.yaw*RAD),s=Math.sin(state.yaw*RAD);state.tx=r[0]-(c*q[0]-s*q[1]);state.ty=r[1]-(s*q[0]+c*q[1]);state.aligned=true;fit();update();};
+$('anchorA').onclick=()=>{state.anchor={ref:state.ref,query:state.query};$('anchorStatus').textContent=`已记录 A：R ${R[state.ref].id} ↔ Q ${Q[state.query].id}。\n现在选 B：两条路径均距各自 A 至少 1 m，才可求旋转。`;update();};
+$('anchorB').onclick=()=>{
+  const a=state.anchor,ra=R[a.ref].position,qa=Q[a.query].position,rb=R[state.ref].position,qb=Q[state.query].position;
+  state.yaw=wrap((Math.atan2(rb[1]-ra[1],rb[0]-ra[0])-Math.atan2(qb[1]-qa[1],qb[0]-qa[0]))*DEG);
+  const c=Math.cos(state.yaw*RAD),s=Math.sin(state.yaw*RAD);state.tx=ra[0]-(c*qa[0]-s*qa[1]);state.ty=ra[1]-(s*qa[0]+c*qa[1]);state.aligned=true;
+  const dr=Math.hypot(rb[0]-ra[0],rb[1]-ra[1]),dq=Math.hypot(qb[0]-qa[0],qb[1]-qa[1]);
+  state.solvedAnchors={a:{reference_id:R[a.ref].id,query_id:Q[a.query].id},b:{reference_id:R[state.ref].id,query_id:Q[state.query].id},reference_baseline_m:dr,query_baseline_m:dq,note:'Last anchor solution; transform controls may subsequently be edited.'};
+  $('anchorStatus').textContent=`A：R ${R[a.ref].id} ↔ Q ${Q[a.query].id}\nB：R ${R[state.ref].id} ↔ Q ${Q[state.query].id}\n两段基线：参考 ${fmt(dr)} m / 查询 ${fmt(dq)} m；不作缩放，B 剩余长度差 ${fmt(Math.abs(dr-dq))} m。Z 保持不变。`;fit();update();
+};
+$('nearest').onclick=e=>{const row=e.target.closest('tr[data-index]');if(row){state.ref=Number(row.dataset.index);update();}};
+$('reset').onclick=()=>{Object.assign(state,{aligned:false,tx:0,ty:0,tz:0,yaw:0,anchor:null,solvedAnchors:null});$('anchorB').disabled=true;$('anchorStatus').textContent='A / B 在两条路径上均须相隔至少 1 m；用固定地标确认对应，不能只凭最近距离。';$('fileStatus').textContent='已清除页面内的手动变换；磁盘文件未修改。';update();};
+$('save').onclick=()=>{
+  const result={schema:1,manual_only:true,source_frame:DATA.query.frame,target_frame:DATA.reference.frame,convention:'p_preview = Rz(yaw_deg) * p_query_odom + translation_m',translation_m:[state.tx,state.ty,state.tz],yaw_deg:state.yaw,scale:1,reference:DATA.reference.name,query:DATA.query.name,selected_pair:{reference_id:R[state.ref].id,query_id:Q[state.query].id},last_two_anchor_solution:state.solvedAnchors,input_fingerprints:DATA.provenance.source_sha256,reference_db_baseline_sha256_manifest:DATA.provenance.reference_db_baseline_sha256_manifest,created_at:new Date().toISOString(),note:'Manual diagnostic preview only. Not an RTAB localization, ground truth, or validated registration.'};
+  const url=URL.createObjectURL(new Blob([JSON.stringify(result,null,2)],{type:'application/json'})),link=document.createElement('a');link.href=url;link.download='manual_query_odom_to_reference_map.json';link.click();URL.revokeObjectURL(url);$('fileStatus').textContent='已导出人工变换 JSON。图与数据库不受影响。';
+};
+$('import').onclick=()=>$('file').click();
+$('file').onchange=async e=>{const t=JSON.parse(await e.target.files[0].text());[state.tx,state.ty,state.tz]=t.translation_m;state.yaw=t.yaw_deg;state.anchor=null;state.solvedAnchors=t.last_two_anchor_solution;state.aligned=true;$('anchorB').disabled=true;$('anchorStatus').textContent='已导入变换；如要重新用双点求解，请重新记录 A。';$('fileStatus').textContent=`已导入 ${e.target.files[0].name} · 仅用于当前人工预览。`;fit();update();};
+
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag={x:e.offsetX,y:e.offsetY,tx:state.tx,ty:state.ty,vx:view.x,vy:view.y,mode:e.shiftKey?'pan':$('pointerMode').value,moved:false};};
+canvas.onpointermove=e=>{if(!drag)return;const dx=e.offsetX-drag.x,dy=e.offsetY-drag.y;drag.moved||=Math.hypot(dx,dy)>4;if(!state.aligned)return;if(drag.mode==='drag'){state.tx=drag.tx+dx/view.scale;state.ty=drag.ty-dy/view.scale;update();}if(drag.mode==='pan'){view.x=drag.vx-dx/view.scale;view.y=drag.vy+dy/view.scale;draw();}};
+canvas.onpointerup=e=>{if(!drag.moved){const target=$('selectTarget').value,hit=hits.filter(h=>target==='both'||h.side===target).map(h=>({...h,d:Math.hypot(e.offsetX-h.x,e.offsetY-h.y)})).sort((a,b)=>a.d-b.d)[0];if(hit.d<20){state[hit.side==='reference'?'ref':'query']=hit.index;update();}}drag=null;};
+canvas.onwheel=e=>{e.preventDefault();if(!state.aligned)return;const factor=Math.exp(-e.deltaY*.001),x=(e.offsetX-width/2)/view.scale,y=-(e.offsetY-height/2)/view.scale;view.x+=x-x/factor;view.y+=y-y/factor;view.scale*=factor;draw();};
+const initialBox=canvas.getBoundingClientRect();width=initialBox.width;height=initialBox.height;canvas.width=width*devicePixelRatio;canvas.height=height*devicePixelRatio;ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+new ResizeObserver(()=>{const box=canvas.getBoundingClientRect(),dpr=devicePixelRatio;width=box.width;height=box.height;canvas.width=width*dpr;canvas.height=height*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);fit();}).observe(canvas);
+$('sources').textContent=`参考：${DATA.reference.name} / ${DATA.reference.frame}；查询：${DATA.query.name} / ${DATA.query.frame}。参考时间是冻结 Node 的扫描锚点，并非原 RGB 的精确采集时刻；查询时间是实际回放 RGB header，位姿由同一轮 LIO 插值。所有位置与距离均以 base_link（机身 IMU 原点）为基准。相机箭头来自机身姿态 × base←camera 的 optical +Z；不是机身 yaw。参考外参：${DATA.reference.extrinsics_note}；查询外参：${DATA.query.extrinsics_note}。这两组外参是 test-only 候选，未完成物理标定。`;
+$('provenance').textContent=JSON.stringify(DATA.provenance,null,2);
+update();
+</script>
+</body>
+</html>
